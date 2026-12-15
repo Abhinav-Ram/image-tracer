@@ -14,5 +14,5 @@
 ## Done
 
 - [x] Project file: File menu with New artwork, Upload image, Load existing artwork, Download as .trace and Export as image. A .trace file keeps the image, the tracing and the sheet size, and asks to save first before replacing unsaved work.
-- [x] Export as image has a side menu: Colored background (the color selected in the palette) or Transparent background.
+- [x] Export as image has a side menu: White background or Transparent background.
 - [x] Leave-site warning: reloading, closing the tab or going to another page with unsaved work shows the browser's "Leave site?" question with Leave and Cancel.

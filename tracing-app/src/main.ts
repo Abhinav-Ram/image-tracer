@@ -195,7 +195,7 @@ async function exportImage(background?: string) {
   await saveFile(await sheetToPng(sheet, background), `${artworkName}.png`, 'PNG image')
 }
 
-find('export-colored').addEventListener('click', () => exportImage(color)) // the color selected in the palette
+find('export-white').addEventListener('click', () => exportImage('#ffffff'))
 find('export-transparent').addEventListener('click', () => exportImage())
 
 // Reloading, closing the tab or going to another page while there is unsaved work

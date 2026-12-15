@@ -9,6 +9,7 @@
 ## Still to decide
 
 - [ ] Resizing after a drawing is started: what should happen to the drawing? For now the size stays locked.
+- [ ] Get rid of the Start/Stop tracing button, so drawing is always on. The button only exists because dragging the sheet's resize corner and drawing with the brush clash. Find another way to keep resizing and drawing apart (I'll work out the solution myself).
 
 ## Done
 

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>tracing-app</title>
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="group">
+        <div class="file">
+          <button id="file-button" aria-expanded="false">File</button>
+          <div id="file-menu" class="menu" hidden>
+            <button id="new-artwork">New artwork</button>
+            <button id="upload-image">Upload image</button>
+            <button id="load-artwork">Load existing artwork</button>
+            <hr />
+            <button id="download-trace">Download as .trace</button>
+            <!-- Pointing at "Export as image" opens a side menu with the two backgrounds. -->
+            <div class="has-side-menu">
+              <button id="export-image">Export as image ▸</button>
+              <div class="menu side-menu">
+                <button id="export-colored">Colored background</button>
+                <button id="export-transparent">Transparent background</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <!-- Hidden file choosers. accept= greys out other kinds of files. -->
+        <input id="image-chooser" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden />
+        <input id="artwork-chooser" type="file" accept=".trace" hidden />
+        <button id="trace">Start tracing</button>
+      </div>
+
+      <div class="group">
+        <button id="eraser">Eraser</button>
+        <input id="eraser-thickness" type="range" min="1" max="120" value="24" aria-label="Eraser thickness" />
+      </div>
+
+      <div class="group">
+        <button id="brush" class="selected">Brush</button>
+        <input id="brush-thickness" type="range" min="1" max="60" value="6" aria-label="Brush thickness" />
+      </div>
+
+      <!-- main.ts fills this with one button per color -->
+      <div id="colors" class="colors"></div>
+
+      <div class="group">
+        <button id="undo" disabled>Undo</button>
+        <button id="redo" disabled>Redo</button>
+      </div>
+
+      <div class="group">
+        <label><input id="show-photo" type="checkbox" checked /> Show image</label>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- The image is underneath and the clear sheet is on top -->
+      <div id="frame" class="frame">
+        <img id="photo" class="photo" alt="" hidden />
+        <canvas id="sheet" class="sheet"></canvas>
+        <div id="brush-preview" class="brush-preview" hidden></div>
+      </div>
+    </main>
+
+    <footer id="sheet-size" class="status"></footer>
+
+    <dialog id="size-question">
+      <form method="dialog">
+        <p>This image is bigger than the sheet. What would you like to do?</p>
+        <button value="shrink-photo">Shrink image to fit</button>
+        <button value="enlarge-sheet">Enlarge sheet to match</button>
+      </form>
+    </dialog>
+
+    <dialog id="save-question">
+      <form method="dialog">
+        <p>Do you want to save your artwork first?</p>
+        <button value="save">Save</button>
+        <button value="dont-save">Don't save</button>
+        <button value="cancel">Cancel</button>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

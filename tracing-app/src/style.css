@@ -1,0 +1,180 @@
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font: 14px system-ui, sans-serif;
+  color: #222;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Toolbar along the top */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 10px 14px;
+  background: #f7f7f7;
+  border-bottom: 1px solid #ccc;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+button {
+  font: inherit;
+  padding: 6px 10px;
+  color: #222;
+  background: white;
+  border: 1px solid #aaa;
+  border-radius: 4px;
+}
+
+button.selected {
+  background: #d6e8fb;
+  border-color: #1769b5;
+}
+
+button:disabled {
+  color: #999;
+  border-color: #ddd;
+}
+
+.colors {
+  display: grid;
+  grid-template-columns: repeat(13, 20px);
+  gap: 4px;
+}
+
+.colors button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.colors button.selected {
+  outline: 2px solid #1769b5;
+  outline-offset: 1px;
+}
+
+/* The File button and the menu it opens */
+.file {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1; /* in front of the sheet */
+  margin-top: 4px;
+  padding: 4px;
+  white-space: nowrap;
+  background: white;
+  border: 1px solid #aaa;
+  border-radius: 4px;
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+}
+
+.menu button:hover:not(:disabled) {
+  background: #d6e8fb;
+}
+
+.menu hr {
+  margin: 4px 0;
+  border: none;
+  border-top: 1px solid #ddd;
+}
+
+/* The side menu next to "Export as image". It shows while the pointer or keyboard is on that item. */
+.has-side-menu {
+  position: relative;
+}
+
+.side-menu {
+  display: none;
+  top: -5px; /* lines its first item up with "Export as image" */
+  left: 100%;
+  margin: 0 0 0 2px;
+}
+
+.has-side-menu:hover .side-menu,
+.has-side-menu:focus-within .side-menu {
+  display: block;
+}
+
+/* The grey area around the sheet. It scrolls when the sheet is too big. */
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  padding: 24px;
+  background: #d9dde1;
+}
+
+/* Holds the photo and the sheet. Drag its bottom-right corner to resize it. */
+.frame {
+  position: relative;
+  flex-shrink: 0;
+  margin: auto;
+  min-width: 100px;
+  min-height: 100px;
+  overflow: hidden;
+  resize: both;
+  background: white;
+  box-shadow: 0 1px 6px #0004;
+}
+
+.frame.locked {
+  resize: none;
+}
+
+.photo {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain; /* fit inside the sheet without stretching */
+}
+
+.sheet {
+  position: absolute;
+  pointer-events: none; /* ignore the pointer until tracing starts */
+}
+
+.sheet.tracing {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none; /* on touch screens, draw instead of scrolling */
+}
+
+/* Circle around the pointer. Dark and light rings keep it visible on any photo. */
+.brush-preview {
+  position: absolute;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%); /* center it on the pointer */
+  border-radius: 50%;
+  outline: 1px solid black;
+  box-shadow: 0 0 0 2px white;
+  pointer-events: none;
+}
+
+.status {
+  padding: 6px 14px;
+  background: #f7f7f7;
+  border-top: 1px solid #ccc;
+}

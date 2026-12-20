@@ -66,15 +66,33 @@ export function getSheetPlace(sheet: Size, frame: Size, scale: number) {
   }
 }
 
+// Where the photo goes inside the frame: in the center of the sheet, shown at the same scale.
+export function getPhotoPlace(photo: Size, sheetPlace: Size & { left: number; top: number }, scale: number) {
+  const width = photo.width * scale
+  const height = photo.height * scale
+  return {
+    left: sheetPlace.left + (sheetPlace.width - width) / 2,
+    top: sheetPlace.top + (sheetPlace.height - height) / 2,
+    width,
+    height,
+  }
+}
+
 // How many times bigger than its real pixels the sheet is being shown right now.
 export function getShownScale(sheet: HTMLCanvasElement) {
   return sheet.getBoundingClientRect().width / sheet.width
 }
 
 // Makes a picture of the given size, with the sheet in the center, as a PNG file.
-// The photo is a separate element, so it is never included.
-// With a background color, the PNG gets that color behind the ink. Without one, it stays clear.
-export function sheetToPng(sheet: HTMLCanvasElement, size: Size, scale: number, background?: string): Promise<Blob> {
+// background is a color to put behind the ink. Without one, the PNG stays clear.
+// photo goes on top of that color and under the ink. photo.size is its size on the sheet.
+export function sheetToPng(
+  sheet: HTMLCanvasElement,
+  size: Size,
+  scale: number,
+  background?: string,
+  photo?: { element: HTMLImageElement; size: Size },
+): Promise<Blob> {
   const picture = document.createElement('canvas')
   picture.width = size.width
   picture.height = size.height
@@ -86,6 +104,10 @@ export function sheetToPng(sheet: HTMLCanvasElement, size: Size, scale: number, 
   }
   const place = getSheetPlace(sheet, size, scale)
   pen.imageSmoothingQuality = 'high'
+  if (photo) {
+    const box = getPhotoPlace(photo.size, place, scale)
+    pen.drawImage(photo.element, box.left, box.top, box.width, box.height)
+  }
   pen.drawImage(sheet, place.left, place.top, place.width, place.height)
 
   return new Promise((resolve, reject) => {

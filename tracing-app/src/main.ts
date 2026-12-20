@@ -20,7 +20,7 @@ import {
 import { setUpMenus } from './menus.ts'
 import { askToEnlargeSheet, closePhoto, fitPhoto, getRealSize, isBiggerThanSheet, openPhoto } from './photo.ts'
 import { resizeWithPointer } from './resize.ts'
-import { getContentSize, getSheetPlace, getSheetSize, getShownScale, scaleToFit, sheetToPng, type Size } from './sheet.ts'
+import { getContentSize, getPhotoPlace, getSheetPlace, getSheetSize, getShownScale, scaleToFit, sheetToPng, type Size } from './sheet.ts'
 
 // Finds an element in index.html by its id.
 function find<T extends HTMLElement>(id: string) {
@@ -82,10 +82,11 @@ function placeInFrame(frameSize: Size, content: Size) {
   // Until tracing starts, the image is fitted to the frame again every time.
   if (!originalSize) photoSize = imageFile && fitPhoto(photo, frameSize)
   if (photoSize) {
-    photo.style.left = `${place.left + (place.width - photoSize.width * scale) / 2}px`
-    photo.style.top = `${place.top + (place.height - photoSize.height * scale) / 2}px`
-    photo.style.width = `${photoSize.width * scale}px`
-    photo.style.height = `${photoSize.height * scale}px`
+    const photoPlace = getPhotoPlace(photoSize, place, scale)
+    photo.style.left = `${photoPlace.left}px`
+    photo.style.top = `${photoPlace.top}px`
+    photo.style.width = `${photoPlace.width}px`
+    photo.style.height = `${photoPlace.height}px`
   }
 
   find('sheet-size').textContent = `${frameSize.width} × ${frameSize.height} pixels`
@@ -219,16 +220,20 @@ artworkChooser.addEventListener('change', async () => {
 
 find('download-trace').addEventListener('click', () => exportArtwork())
 
-// Only the tracing layer, never the image under it. The PNG is as big as the frame on screen.
+// Saves the tracing as a PNG as big as the frame on screen.
 // background is the color to put behind the ink, or nothing for a clear background.
-async function exportImage(background?: string) {
+// withPhoto also puts the image under the ink, whether or not "Show image" is ticked.
+async function exportImage(background?: string, withPhoto = false) {
   const frameSize = getFrameSize()
-  const png = await sheetToPng(sheet, frameSize, scaleToFit(getShownContent(), frameSize), background)
+  const scale = scaleToFit(getShownContent(), frameSize)
+  const photoToAdd = withPhoto && imageFile && photoSize ? { element: photo, size: photoSize } : undefined
+  const png = await sheetToPng(sheet, frameSize, scale, background, photoToAdd)
   await saveFile(png, `${artworkName}.png`, 'PNG image')
 }
 
 find('export-white').addEventListener('click', () => exportImage('#ffffff'))
 find('export-transparent').addEventListener('click', () => exportImage())
+find('export-with-image').addEventListener('click', () => exportImage('#ffffff', true)) // white where there is no image
 
 // Reloading, closing the tab or going to another page while there is unsaved work
 // makes the browser ask "Leave site? Changes you made may not be saved." with Leave and Cancel.

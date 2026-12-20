@@ -11,7 +11,28 @@ body {
   display: none !important;
 }
 
-/* Toolbar along the top */
+/* The row with the File and Edit menus */
+.menu-bar {
+  display: flex;
+  padding: 2px 8px;
+  background: white;
+  border-bottom: 1px solid #ddd;
+}
+
+.menu-holder {
+  position: relative;
+}
+
+.menu-holder > button {
+  border-color: transparent;
+}
+
+.menu-holder > button:hover,
+.menu-holder > button[aria-expanded='true'] {
+  background: #e6eaef;
+}
+
+/* The row with the tools */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -20,12 +41,6 @@ body {
   padding: 10px 14px;
   background: #f7f7f7;
   border-bottom: 1px solid #ccc;
-}
-
-.group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 button {
@@ -45,6 +60,41 @@ button.selected {
 button:disabled {
   color: #999;
   border-color: #ddd;
+}
+
+/* The tool icons, two by two */
+.tools {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 2px;
+}
+
+.tools button {
+  display: grid;
+  padding: 3px;
+  border-color: transparent;
+}
+
+.tools button:hover:not(:disabled, .selected) {
+  border-color: #aaa;
+}
+
+.tools button.selected {
+  border-color: #1769b5;
+}
+
+.tools button:disabled svg {
+  opacity: 0.4;
+}
+
+.tools svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: #333;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
 
 .colors {
@@ -83,17 +133,12 @@ button:disabled {
   opacity: 0;
 }
 
-/* The File button and the menu it opens */
-.file {
-  position: relative;
-}
-
+/* The list a menu opens */
 .menu {
   position: absolute;
   top: 100%;
   left: 0;
   z-index: 1; /* in front of the sheet */
-  margin-top: 4px;
   padding: 4px;
   white-space: nowrap;
   background: white;

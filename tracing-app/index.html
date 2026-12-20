@@ -6,11 +6,11 @@
     <title>tracing-app</title>
   </head>
   <body>
-    <header class="toolbar">
-      <div class="group">
-        <div class="file">
-          <button id="file-button" aria-expanded="false">File</button>
-          <div id="file-menu" class="menu" hidden>
+    <header>
+      <div class="menu-bar">
+        <div class="menu-holder">
+          <button aria-expanded="false">File</button>
+          <div class="menu" hidden>
             <button id="new-artwork">New artwork</button>
             <button id="upload-image">Upload image</button>
             <button id="load-artwork">Load existing artwork</button>
@@ -26,34 +26,66 @@
             </div>
           </div>
         </div>
+
+        <div class="menu-holder">
+          <button aria-expanded="false">Edit</button>
+          <div class="menu" hidden>
+            <button id="undo" disabled>Undo</button>
+            <button id="redo" disabled>Redo</button>
+            <hr />
+            <!-- Doesn't work yet -->
+            <button id="clear" disabled>Clear</button>
+          </div>
+        </div>
+
         <!-- Hidden file choosers. accept= greys out other kinds of files. -->
         <input id="image-chooser" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden />
         <input id="artwork-chooser" type="file" accept=".trace" hidden />
+      </div>
+
+      <div class="toolbar">
         <!-- The button names the mode it switches to -->
         <button id="mode">Tracing mode</button>
-      </div>
 
-      <div class="group">
-        <button id="eraser">Eraser</button>
-        <input id="eraser-thickness" type="range" min="1" max="120" value="24" aria-label="Eraser thickness" />
-      </div>
+        <!-- Sets the thickness of the selected tool -->
+        <input id="thickness" type="range" min="1" title="Thickness" aria-label="Thickness" />
 
-      <div class="group">
-        <button id="brush" class="selected">Brush</button>
-        <input id="brush-thickness" type="range" min="1" max="60" value="6" aria-label="Brush thickness" />
-      </div>
+        <div class="tools">
+          <button id="eraser" title="Eraser" aria-label="Eraser">
+            <svg viewBox="0 0 24 24">
+              <path d="M9 20 2.5 13.5 13 3l8.5 8.5L13 20z" fill="#f6a5b5" />
+              <path d="M9 20 2.5 13.5 7 9l8.5 8.5L13 20z" fill="#fff" />
+              <path d="M9 20 2.5 13.5 13 3l8.5 8.5L13 20zM7 9l8.5 8.5M7 21.5h14" />
+            </svg>
+          </button>
+          <button id="brush" title="Brush" aria-label="Brush">
+            <svg viewBox="0 0 24 24">
+              <path d="M20.5 2c1.5 0 2 1.2 1.3 2.5L14 15l-4-4z" fill="#e0a050" />
+              <path d="m10 11 4 4-1.7 1.7-4-4z" fill="#c9ced6" />
+              <path d="M8.3 12.7c-3 0-4.3 1.8-4.5 4.3-.1 1.7-.8 2.8-1.8 3.7 4.5 1.3 10 .6 10.3-4z" fill="#3b6fd4" />
+            </svg>
+          </button>
+          <!-- Fill and Line don't work yet -->
+          <button id="fill" title="Fill" aria-label="Fill" disabled>
+            <svg viewBox="0 0 24 24">
+              <path d="m10.5 4.5 8 8-7.5 7.5-8-8z" fill="#e4e8ee" />
+              <path d="M4.5 13.5h13l-6.5 6.5z" fill="#3b6fd4" stroke="none" />
+              <path d="m10.5 4.5 8 8-7.5 7.5-8-8zM12 10V4a2.5 2.5 0 0 0-5 0v4" />
+              <path d="M20.5 14.5c1.2 1.8 2 3 2 4.2a2 2 0 0 1-4 0c0-1.2.8-2.4 2-4.2z" fill="#3b6fd4" />
+            </svg>
+          </button>
+          <button id="line" title="Line" aria-label="Line" disabled>
+            <svg viewBox="0 0 24 24">
+              <path d="m4 4 16 16" stroke-width="2" />
+            </svg>
+          </button>
+        </div>
 
-      <!-- main.ts adds one button per color before the rainbow circle, which opens the browser's color picker -->
-      <div id="colors" class="colors">
-        <input id="custom-color" type="color" title="Custom color" aria-label="Custom color" />
-      </div>
+        <!-- main.ts adds one button per color before the rainbow circle, which opens the browser's color picker -->
+        <div id="colors" class="colors">
+          <input id="custom-color" type="color" title="Custom color" aria-label="Custom color" />
+        </div>
 
-      <div class="group">
-        <button id="undo" disabled>Undo</button>
-        <button id="redo" disabled>Redo</button>
-      </div>
-
-      <div class="group">
         <label><input id="show-photo" type="checkbox" checked /> Show image</label>
       </div>
     </header>

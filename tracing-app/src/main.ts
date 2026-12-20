@@ -17,6 +17,7 @@ import {
   startOver,
   undo,
 } from './history.ts'
+import { setUpMenus } from './menus.ts'
 import { askToEnlargeSheet, closePhoto, fitPhoto, getRealSize, isBiggerThanSheet, openPhoto } from './photo.ts'
 import { resizeWithPointer } from './resize.ts'
 import { getContentSize, getSheetPlace, getSheetSize, getShownScale, scaleToFit, sheetToPng, type Size } from './sheet.ts'
@@ -30,8 +31,6 @@ const frame = find('frame')
 const sheet = find<HTMLCanvasElement>('sheet')
 const photo = find<HTMLImageElement>('photo')
 const showPhoto = find<HTMLInputElement>('show-photo')
-const fileButton = find<HTMLButtonElement>('file-button')
-const fileMenu = find('file-menu')
 const uploadImageButton = find<HTMLButtonElement>('upload-image')
 const imageChooser = find<HTMLInputElement>('image-chooser')
 const artworkChooser = find<HTMLInputElement>('artwork-chooser')
@@ -39,8 +38,7 @@ const modeButton = find<HTMLButtonElement>('mode')
 const corner = find('corner')
 const brushButton = find<HTMLButtonElement>('brush')
 const eraserButton = find<HTMLButtonElement>('eraser')
-const brushThickness = find<HTMLInputElement>('brush-thickness')
-const eraserThickness = find<HTMLInputElement>('eraser-thickness')
+const thicknessSlider = find<HTMLInputElement>('thickness')
 const undoButton = find<HTMLButtonElement>('undo')
 const redoButton = find<HTMLButtonElement>('redo')
 
@@ -48,6 +46,7 @@ const redoButton = find<HTMLButtonElement>('redo')
 
 let tool: Brush['tool'] = 'brush'
 let color = colors[0].value
+const thickness = { brush: 6, eraser: 24 } // each tool keeps its own
 let isTracing = false // false means resizing mode
 let originalSize: Size | null = null // the sheet's size when tracing first started. Everything is scaled from it
 let photoSize: Size | null = null // the image's size on the original sheet
@@ -103,18 +102,7 @@ function showEverything() {
 
 // File menu
 
-function showFileMenu(show: boolean) {
-  fileMenu.hidden = !show
-  fileButton.ariaExpanded = String(show)
-}
-
-// The File button opens and closes the menu. A click anywhere else closes it.
-document.addEventListener('click', (event) => {
-  if (event.target === find('export-image')) return // it only opens its side menu, so the menu stays open
-  const clickedFileButton = event.target === fileButton
-  const menuIsClosed = fileMenu.hidden === true
-  showFileMenu(clickedFileButton && menuIsClosed)
-})
+setUpMenus()
 
 // Puts an artwork on screen. Fails if a part of it can't be opened, and then nothing changes.
 async function showArtwork(artwork: Artwork) {
@@ -298,9 +286,8 @@ const isResizing = resizeWithPointer(
 )
 
 function getBrush(): Brush {
-  const slider = tool === 'brush' ? brushThickness : eraserThickness
   // The slider sets the thickness on screen, so it is converted to the sheet's own pixels.
-  return { tool, color, thickness: Number(slider.value) / getShownScale(sheet) }
+  return { tool, color, thickness: thickness[tool] / getShownScale(sheet) }
 }
 
 const isDrawing = drawWithPointer(sheet, getBrush, (stroke) => {
@@ -344,14 +331,23 @@ document.addEventListener('keydown', (event) => {
 
 // Tools and colors
 
+const thickest = { brush: 60, eraser: 120 }
+
 function chooseTool(newTool: Brush['tool']) {
   tool = newTool
+  thicknessSlider.max = String(thickest[tool])
+  thicknessSlider.value = String(thickness[tool])
   brushButton.classList.toggle('selected', tool === 'brush')
   eraserButton.classList.toggle('selected', tool === 'eraser')
 }
 
 brushButton.addEventListener('click', () => chooseTool('brush'))
 eraserButton.addEventListener('click', () => chooseTool('eraser'))
+chooseTool('brush')
+
+thicknessSlider.addEventListener('input', () => {
+  thickness[tool] = Number(thicknessSlider.value)
+})
 
 // button is the circle to mark as selected.
 function chooseColor(newColor: string, button: HTMLElement) {

@@ -42,6 +42,10 @@ const thicknessSlider = find<HTMLInputElement>('thickness')
 const undoButton = find<HTMLButtonElement>('undo')
 const redoButton = find<HTMLButtonElement>('redo')
 const clearButton = find<HTMLButtonElement>('clear')
+const newButton = find<HTMLButtonElement>('new-artwork')
+const loadButton = find<HTMLButtonElement>('load-artwork')
+const downloadButton = find<HTMLButtonElement>('download-trace')
+const exportWhiteButton = find<HTMLButtonElement>('export-white')
 
 // What the app needs to remember
 
@@ -161,7 +165,7 @@ async function exportArtwork() {
   return true
 }
 
-find('new-artwork').addEventListener('click', async () => {
+newButton.addEventListener('click', async () => {
   if (!(await okToReplaceArtwork())) return
 
   await showArtwork({ frameSize: startingSize, originalSize: null, imageSize: null, image: null, tracing: null })
@@ -201,7 +205,7 @@ imageChooser.addEventListener('change', async () => {
 
 // The file is chosen first and the "save first?" question comes after,
 // because browsers only open the file chooser straight after a click.
-find('load-artwork').addEventListener('click', () => artworkChooser.click())
+loadButton.addEventListener('click', () => artworkChooser.click())
 
 artworkChooser.addEventListener('change', async () => {
   const file = artworkChooser.files?.[0]
@@ -221,7 +225,7 @@ artworkChooser.addEventListener('change', async () => {
   hasUnsavedChanges = false
 })
 
-find('download-trace').addEventListener('click', () => exportArtwork())
+downloadButton.addEventListener('click', () => exportArtwork())
 
 // Saves the tracing as a PNG as big as the frame on screen.
 // background is the color to put behind the ink, or nothing for a clear background.
@@ -234,7 +238,7 @@ async function exportImage(background?: string, withPhoto = false) {
   await saveFile(png, `${artworkName}.png`, 'PNG image')
 }
 
-find('export-white').addEventListener('click', () => exportImage('#ffffff'))
+exportWhiteButton.addEventListener('click', () => exportImage('#ffffff'))
 find('export-transparent').addEventListener('click', () => exportImage())
 find('export-with-image').addEventListener('click', () => exportImage('#ffffff', true)) // white where there is no image
 
@@ -350,16 +354,35 @@ clearButton.addEventListener('click', () => {
   showEverything()
 })
 
-// Mac:     Cmd+Z to undo, Cmd+Shift+Z to redo
-// Windows: Ctrl+Z to undo, Ctrl+Y or Ctrl+Shift+Z to redo
-document.addEventListener('keydown', (event) => {
-  const key = event.key.toLowerCase()
-  const isZ = key === 'z' && (event.metaKey || event.ctrlKey)
-  const isY = key === 'y' && event.ctrlKey
-  if (!isZ && !isY) return
+// Keyboard shortcuts
+// Mac:     Cmd+Shift+O new, Cmd+O load, Cmd+S download .trace, Cmd+Shift+S export with white background, Cmd+Z undo, Cmd+Shift+Z redo
+// Windows: Ctrl+Shift+O new, Ctrl+O load, Ctrl+S download .trace, Ctrl+Shift+S export with white background, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo
+// Each one presses the menu button, so a greyed-out button does nothing.
 
-  event.preventDefault() // stop the browser's own undo
-  moveThroughHistory(isY || event.shiftKey ? redo : undo)
+const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
+
+// Show the right grey hints in the menus
+for (const hint of document.querySelectorAll<HTMLElement>('.shortcut')) {
+  hint.textContent = (isMac ? hint.dataset.mac : hint.dataset.windows) ?? ''
+}
+
+document.addEventListener('keydown', (event) => {
+  if (!event.metaKey && !event.ctrlKey) return
+  if (document.querySelector('dialog[open]')) return // a question is being asked
+
+  const key = event.key.toLowerCase()
+  let button: HTMLButtonElement
+  if (key === 'z' && event.shiftKey) button = redoButton
+  else if (key === 'z') button = undoButton
+  else if (key === 'y') button = redoButton
+  else if (key === 'o' && event.shiftKey) button = newButton
+  else if (key === 'o') button = loadButton
+  else if (key === 's' && event.shiftKey) button = exportWhiteButton
+  else if (key === 's') button = downloadButton
+  else return
+
+  event.preventDefault() // stop the browser's own undo, open or save
+  button.click()
 })
 
 // Tools and colors

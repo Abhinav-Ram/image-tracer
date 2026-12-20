@@ -7,20 +7,21 @@
   </head>
   <body>
     <header>
+      <!-- The grey shortcut hints in the menus are filled in by main.ts, for Mac or Windows. -->
       <div class="menu-bar">
         <div class="menu-holder">
           <button aria-expanded="false">File</button>
           <div class="menu" hidden>
-            <button id="new-artwork">New artwork</button>
+            <button id="new-artwork">New artwork<span class="shortcut" data-mac="⇧⌘O" data-windows="Ctrl+Shift+O"></span></button>
             <button id="upload-image">Upload image</button>
-            <button id="load-artwork">Load existing artwork</button>
+            <button id="load-artwork">Load existing artwork<span class="shortcut" data-mac="⌘O" data-windows="Ctrl+O"></span></button>
             <hr />
-            <button id="download-trace">Download as .trace</button>
+            <button id="download-trace">Download as .trace<span class="shortcut" data-mac="⌘S" data-windows="Ctrl+S"></span></button>
             <!-- Pointing at "Export as image" opens a side menu with the backgrounds. -->
             <div class="has-side-menu">
               <button id="export-image">Export as image ▸</button>
               <div class="menu side-menu">
-                <button id="export-white">White background</button>
+                <button id="export-white">White background<span class="shortcut" data-mac="⇧⌘S" data-windows="Ctrl+Shift+S"></span></button>
                 <button id="export-transparent">Transparent background</button>
                 <button id="export-with-image">Image background</button>
               </div>
@@ -31,8 +32,8 @@
         <div class="menu-holder">
           <button aria-expanded="false">Edit</button>
           <div class="menu" hidden>
-            <button id="undo" disabled>Undo</button>
-            <button id="redo" disabled>Redo</button>
+            <button id="undo" disabled>Undo<span class="shortcut" data-mac="⌘Z" data-windows="Ctrl+Z"></span></button>
+            <button id="redo" disabled>Redo<span class="shortcut" data-mac="⇧⌘Z" data-windows="Ctrl+Y"></span></button>
             <hr />
             <!-- Only works in tracing mode -->
             <button id="clear" disabled>Clear</button>

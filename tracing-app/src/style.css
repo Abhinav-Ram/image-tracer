@@ -147,10 +147,17 @@ button:disabled {
 }
 
 .menu button {
-  display: block;
+  display: flex;
+  justify-content: space-between;
   width: 100%;
   text-align: left;
   border: none;
+}
+
+/* The grey keyboard shortcut at the right of a menu item */
+.shortcut {
+  margin-left: 24px;
+  color: #888;
 }
 
 .menu button:hover:not(:disabled) {

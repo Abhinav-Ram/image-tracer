@@ -1,17 +1,18 @@
 // Undo and redo.
-// The app remembers every step: a stroke, or a new view after resizing.
+// The app remembers every step: a stroke, a fill, clearing the sheet, or a new view after resizing.
 // To undo, it forgets the last step and shows the artwork again with the steps that are left.
 //
 // A reopened artwork's tracing is the starting layer. Like in Paint, undo can't go back past it.
 
 import type { Stroke } from './brush.ts'
+import type { Fill } from './fill.ts'
 import type { Size } from './sheet.ts'
 
 // The frame's size, and the size of the content that was fitted into it.
 // contentSize is null if tracing hadn't started yet.
 export type View = { frameSize: Size; contentSize: Size | null }
 
-type Step = { stroke: Stroke } | { view: View }
+type Step = { mark: Stroke | Fill } | { clear: true } | { view: View }
 
 let startingLayer: ImageBitmap | null = null // what was on the sheet before any of these steps
 let startingView: View = { frameSize: { width: 0, height: 0 }, contentSize: null }
@@ -41,12 +42,16 @@ export function redo() {
   if (step) steps.push(step)
 }
 
+// Clearing doesn't delete the older steps. It only hides everything before it, so undo can bring it all back.
+const findLastClear = () => steps.findLastIndex((step) => 'clear' in step) // -1 means never
+
 export function getStartingLayer() {
-  return startingLayer
+  return findLastClear() === -1 ? startingLayer : null
 }
 
-export function getStrokes() {
-  return steps.flatMap((step) => ('stroke' in step ? [step.stroke] : []))
+// All the strokes and fills on the sheet, oldest first.
+export function getMarks() {
+  return steps.slice(findLastClear() + 1).flatMap((step) => ('mark' in step ? [step.mark] : []))
 }
 
 // The view after the last resize.
@@ -63,7 +68,7 @@ export function canRedo() {
   return undoneSteps.length > 0
 }
 
-// True when there is any tracing at all, new or reopened.
+// True when there is any tracing at all, new or reopened, that hasn't been cleared.
 export function hasTracing() {
-  return startingLayer !== null || getStrokes().length > 0
+  return getStartingLayer() !== null || getMarks().length > 0
 }

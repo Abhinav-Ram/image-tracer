@@ -2,16 +2,17 @@
 
 import './style.css'
 import { artworkToFile, askToSaveFirst, fileToArtwork, type Artwork } from './artwork.ts'
-import { drawWithPointer, redrawSheet, showBrushPreview, type Brush } from './brush.ts'
+import { drawWithPointer, getPoint, redrawSheet, showBrushPreview, type Brush } from './brush.ts'
 import { colors } from './colors.ts'
 import { saveFile } from './files.ts'
+import { drawFill, makeFill } from './fill.ts'
 import {
   addStep,
   canRedo,
   canUndo,
   getView,
   getStartingLayer,
-  getStrokes,
+  getMarks,
   hasTracing,
   redo,
   startOver,
@@ -36,17 +37,19 @@ const imageChooser = find<HTMLInputElement>('image-chooser')
 const artworkChooser = find<HTMLInputElement>('artwork-chooser')
 const modeButton = find<HTMLButtonElement>('mode')
 const corner = find('corner')
-const brushButton = find<HTMLButtonElement>('brush')
-const eraserButton = find<HTMLButtonElement>('eraser')
+const toolButtons = { brush: find('brush'), eraser: find('eraser'), fill: find('fill'), line: find('line') }
 const thicknessSlider = find<HTMLInputElement>('thickness')
 const undoButton = find<HTMLButtonElement>('undo')
 const redoButton = find<HTMLButtonElement>('redo')
+const clearButton = find<HTMLButtonElement>('clear')
 
 // What the app needs to remember
 
-let tool: Brush['tool'] = 'brush'
+type Tool = Brush['tool'] | 'fill'
+
+let tool: Tool = 'brush'
 let color = colors[0].value
-const thickness = { brush: 6, eraser: 24 } // each tool keeps its own
+const thickness = { brush: 6, eraser: 24, line: 6 } // each tool keeps its own
 let isTracing = false // false means resizing mode
 let originalSize: Size | null = null // the sheet's size when tracing first started. Everything is scaled from it
 let photoSize: Size | null = null // the image's size on the original sheet
@@ -96,7 +99,7 @@ function placeInFrame(frameSize: Size, content: Size) {
 function showEverything() {
   const frameSize = getFrameSize()
   const content = getShownContent()
-  redrawSheet(sheet, getSheetSize(content, frameSize), getStartingLayer(), getStrokes())
+  redrawSheet(sheet, getSheetSize(content, frameSize), getStartingLayer(), getMarks())
   placeInFrame(frameSize, content)
   updateButtons()
 }
@@ -290,24 +293,42 @@ const isResizing = resizeWithPointer(
   },
 )
 
-function getBrush(): Brush {
+function getBrush(): Brush | null {
+  if (tool === 'fill') return null
   // The slider sets the thickness on screen, so it is converted to the sheet's own pixels.
   return { tool, color, thickness: thickness[tool] / getShownScale(sheet) }
 }
 
 const isDrawing = drawWithPointer(sheet, getBrush, (stroke) => {
-  addStep({ stroke })
+  addStep({ mark: stroke })
   hasUnsavedChanges = true
   updateButtons()
 })
 
 showBrushPreview(sheet, find('brush-preview'), getBrush)
 
+// The sheet only gets clicks in tracing mode, so fill only works there. Each fill is one step.
+sheet.addEventListener('pointerdown', (event) => {
+  if (tool !== 'fill' || event.button !== 0 || !event.isPrimary) return
+
+  const point = getPoint(event, sheet)
+  const x = Math.floor(point.x + sheet.width / 2)
+  const y = Math.floor(point.y + sheet.height / 2)
+  const fill = makeFill(sheet, x, y, color)
+  if (!fill) return
+
+  drawFill(sheet.getContext('2d')!, fill)
+  addStep({ mark: fill })
+  hasUnsavedChanges = true
+  updateButtons()
+})
+
 // Undo and redo
 
 function updateButtons() {
   undoButton.disabled = !canUndo()
   redoButton.disabled = !canRedo()
+  clearButton.disabled = !isTracing || !hasTracing()
   uploadImageButton.disabled = isTracing || hasTracing() // a new image wouldn't match the tracing
 }
 
@@ -321,6 +342,13 @@ function moveThroughHistory(step: () => void) {
 
 undoButton.addEventListener('click', () => moveThroughHistory(undo))
 redoButton.addEventListener('click', () => moveThroughHistory(redo))
+
+// Clears all the tracing, but not the image. This is one step that can be undone.
+clearButton.addEventListener('click', () => {
+  addStep({ clear: true })
+  hasUnsavedChanges = true
+  showEverything()
+})
 
 // Mac:     Cmd+Z to undo, Cmd+Shift+Z to redo
 // Windows: Ctrl+Z to undo, Ctrl+Y or Ctrl+Shift+Z to redo
@@ -336,22 +364,26 @@ document.addEventListener('keydown', (event) => {
 
 // Tools and colors
 
-const thickest = { brush: 60, eraser: 120 }
+const thickest = { brush: 60, eraser: 120, line: 60 }
 
-function chooseTool(newTool: Brush['tool']) {
+function chooseTool(newTool: Tool) {
   tool = newTool
-  thicknessSlider.max = String(thickest[tool])
-  thicknessSlider.value = String(thickness[tool])
-  brushButton.classList.toggle('selected', tool === 'brush')
-  eraserButton.classList.toggle('selected', tool === 'eraser')
+  thicknessSlider.disabled = tool === 'fill' // a fill has no thickness
+  if (tool !== 'fill') {
+    thicknessSlider.max = String(thickest[tool])
+    thicknessSlider.value = String(thickness[tool])
+  }
+  for (const [name, button] of Object.entries(toolButtons)) button.classList.toggle('selected', name === tool)
 }
 
-brushButton.addEventListener('click', () => chooseTool('brush'))
-eraserButton.addEventListener('click', () => chooseTool('eraser'))
+toolButtons.brush.addEventListener('click', () => chooseTool('brush'))
+toolButtons.eraser.addEventListener('click', () => chooseTool('eraser'))
+toolButtons.fill.addEventListener('click', () => chooseTool('fill'))
+toolButtons.line.addEventListener('click', () => chooseTool('line'))
 chooseTool('brush')
 
 thicknessSlider.addEventListener('input', () => {
-  thickness[tool] = Number(thicknessSlider.value)
+  if (tool !== 'fill') thickness[tool] = Number(thicknessSlider.value)
 })
 
 // button is the circle to mark as selected.

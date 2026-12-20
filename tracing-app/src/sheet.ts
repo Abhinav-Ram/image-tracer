@@ -14,6 +14,17 @@ export function scaleToFit(content: Size, frame: Size) {
   return Math.min(frame.width / content.width, frame.height / content.height)
 }
 
+// Returns 4 numbers per pixel: red, green, blue and opacity.
+export function readPixels(sheet: HTMLCanvasElement) {
+  // Looks at a copy, because reading pixels can make the browser draw on that canvas more slowly.
+  const copy = document.createElement('canvas')
+  copy.width = sheet.width
+  copy.height = sheet.height
+  const pen = copy.getContext('2d', { willReadFrequently: true })!
+  pen.drawImage(sheet, 0, 0)
+  return pen.getImageData(0, 0, sheet.width, sheet.height).data
+}
+
 // The content is everything that must stay visible: the original sheet plus any ink beside it.
 // Only ink that is really there counts, in any color, even white. Erased and empty places don't.
 // The content grows equally on both sides, so the image always stays in the center.
@@ -21,13 +32,7 @@ export function getContentSize(original: Size, sheet: HTMLCanvasElement): Size {
   const { width, height } = sheet
   if (width <= original.width && height <= original.height) return original // there is no space beside it
 
-  // Looks at a copy, because reading pixels can make the browser draw on that canvas more slowly.
-  const copy = document.createElement('canvas')
-  copy.width = width
-  copy.height = height
-  const pen = copy.getContext('2d', { willReadFrequently: true })!
-  pen.drawImage(sheet, 0, 0)
-  const pixels = pen.getImageData(0, 0, width, height).data // 4 numbers per pixel: red, green, blue, opacity
+  const pixels = readPixels(sheet)
 
   // How far the original sheet and the ink reach from the center.
   let reachX = original.width / 2

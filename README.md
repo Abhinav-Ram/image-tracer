@@ -1,5 +1,9 @@
 # ImageTracer
 
+![A hand-traced drawing of a black ink ring between two large shapes with long fingers](images/arrival.png)
+
+*Arrival (2016), aliens communicating in Heptapod B*
+
 Nowadays, too much AI slop art is common, so I had an idea for a SLIGHT alternative, say for a hobby.
 
 Here, you upload an image, and the system places a kind of... virtual transparent sheet on top of it (which is actually different from the picture frame below).

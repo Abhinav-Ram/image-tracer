@@ -1,34 +1,44 @@
 // Undo and redo.
-// The app remembers every stroke. To undo, it forgets the last one and redraws the rest.
+// The app remembers every step: a stroke, or a new view after resizing.
+// To undo, it forgets the last step and shows the artwork again with the steps that are left.
 //
 // A reopened artwork's tracing is the starting layer. Like in Paint, undo can't go back past it.
 
 import type { Stroke } from './brush.ts'
+import type { Size } from './sheet.ts'
 
-let startingLayer: ImageBitmap | null = null // what was on the sheet before any of these strokes
-const strokes: Stroke[] = [] // what is on the sheet, oldest first
-const undoneStrokes: Stroke[] = [] // what redo can bring back
+// The frame's size, and the size of the content that was fitted into it.
+// contentSize is null if tracing hadn't started yet.
+export type View = { frameSize: Size; contentSize: Size | null }
 
-// Forgets everything and starts again from the given layer (or from a clear sheet).
-export function startOver(layer: ImageBitmap | null) {
+type Step = { stroke: Stroke } | { view: View }
+
+let startingLayer: ImageBitmap | null = null // what was on the sheet before any of these steps
+let startingView: View = { frameSize: { width: 0, height: 0 }, contentSize: null }
+const steps: Step[] = [] // oldest first
+const undoneSteps: Step[] = [] // what redo can bring back
+
+// Forgets everything and starts again from the given layer (or from a clear sheet) and view.
+export function startOver(layer: ImageBitmap | null, view: View) {
   startingLayer = layer
-  strokes.length = 0
-  undoneStrokes.length = 0
+  startingView = view
+  steps.length = 0
+  undoneSteps.length = 0
 }
 
-export function addStroke(stroke: Stroke) {
-  strokes.push(stroke)
-  undoneStrokes.length = 0 // drawing something new clears what redo could bring back
+export function addStep(step: Step) {
+  steps.push(step)
+  undoneSteps.length = 0 // doing something new clears what redo could bring back
 }
 
 export function undo() {
-  const stroke = strokes.pop()
-  if (stroke) undoneStrokes.push(stroke)
+  const step = steps.pop()
+  if (step) undoneSteps.push(step)
 }
 
 export function redo() {
-  const stroke = undoneStrokes.pop()
-  if (stroke) strokes.push(stroke)
+  const step = undoneSteps.pop()
+  if (step) steps.push(step)
 }
 
 export function getStartingLayer() {
@@ -36,18 +46,24 @@ export function getStartingLayer() {
 }
 
 export function getStrokes() {
-  return strokes
+  return steps.flatMap((step) => ('stroke' in step ? [step.stroke] : []))
+}
+
+// The view after the last resize.
+export function getView() {
+  const views = steps.flatMap((step) => ('view' in step ? [step.view] : []))
+  return views[views.length - 1] ?? startingView
 }
 
 export function canUndo() {
-  return strokes.length > 0
+  return steps.length > 0
 }
 
 export function canRedo() {
-  return undoneStrokes.length > 0
+  return undoneSteps.length > 0
 }
 
 // True when there is any tracing at all, new or reopened.
 export function hasTracing() {
-  return startingLayer !== null || strokes.length > 0
+  return startingLayer !== null || getStrokes().length > 0
 }

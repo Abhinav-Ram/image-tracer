@@ -29,7 +29,8 @@
         <!-- Hidden file choosers. accept= greys out other kinds of files. -->
         <input id="image-chooser" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden />
         <input id="artwork-chooser" type="file" accept=".trace" hidden />
-        <button id="trace">Start tracing</button>
+        <!-- The button names the mode it switches to -->
+        <button id="mode">Tracing mode</button>
       </div>
 
       <div class="group">
@@ -42,8 +43,10 @@
         <input id="brush-thickness" type="range" min="1" max="60" value="6" aria-label="Brush thickness" />
       </div>
 
-      <!-- main.ts fills this with one button per color -->
-      <div id="colors" class="colors"></div>
+      <!-- main.ts adds one button per color before the rainbow circle, which opens the browser's color picker -->
+      <div id="colors" class="colors">
+        <input id="custom-color" type="color" title="Custom color" aria-label="Custom color" />
+      </div>
 
       <div class="group">
         <button id="undo" disabled>Undo</button>
@@ -61,6 +64,7 @@
         <img id="photo" class="photo" alt="" hidden />
         <canvas id="sheet" class="sheet"></canvas>
         <div id="brush-preview" class="brush-preview" hidden></div>
+        <div id="corner" class="corner" title="Drag to resize"></div>
       </div>
     </main>
 

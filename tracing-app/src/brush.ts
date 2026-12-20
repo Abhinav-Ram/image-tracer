@@ -1,4 +1,7 @@
 // Draws and erases on the sheet.
+// Points are counted from the center of the sheet, because the center stays put when the frame is resized.
+
+import { getShownScale, type Size } from './sheet.ts'
 
 export type Point = { x: number; y: number }
 
@@ -12,6 +15,7 @@ export type Brush = {
 export type Stroke = {
   brush: Brush
   points: Point[]
+  sheetSize: Size // how big the sheet was. Anything past its edge was never drawn
 }
 
 export function drawLine(pen: CanvasRenderingContext2D, from: Point, to: Point, brush: Brush) {
@@ -29,23 +33,35 @@ export function drawLine(pen: CanvasRenderingContext2D, from: Point, to: Point, 
   pen.stroke()
 }
 
-// Wipes the sheet, puts back the starting layer (if there is one),
-// then draws all the given strokes again, oldest first.
-export function redrawSheet(sheet: HTMLCanvasElement, startingLayer: ImageBitmap | null, strokes: Stroke[]) {
+// Gives the sheet a size, which also wipes it. Then puts back the starting layer (if there is one)
+// and draws all the given strokes again, oldest first.
+export function redrawSheet(sheet: HTMLCanvasElement, size: Size, startingLayer: ImageBitmap | null, strokes: Stroke[]) {
+  sheet.width = size.width
+  sheet.height = size.height
+
   const pen = sheet.getContext('2d')!
-  pen.clearRect(0, 0, sheet.width, sheet.height)
+  pen.translate(sheet.width / 2, sheet.height / 2) // count from the center
 
-  if (startingLayer) {
-    pen.globalCompositeOperation = 'source-over' // the last stroke may have left the pen erasing
-    pen.drawImage(startingLayer, 0, 0)
-  }
+  if (startingLayer) pen.drawImage(startingLayer, -startingLayer.width / 2, -startingLayer.height / 2)
 
-  for (const { brush, points } of strokes) {
+  for (const { brush, points, sheetSize } of strokes) {
+    pen.save()
+    pen.beginPath()
+    pen.rect(-sheetSize.width / 2, -sheetSize.height / 2, sheetSize.width, sheetSize.height)
+    pen.clip() // stay inside the sheet as it was then
+
     drawLine(pen, points[0], points[0], brush)
     for (let i = 1; i < points.length; i++) {
       drawLine(pen, points[i - 1], points[i], brush)
     }
+    pen.restore()
   }
+}
+
+// Where the pointer is on the sheet, in the sheet's own pixels, counted from its center.
+function getPoint(event: PointerEvent, sheet: HTMLCanvasElement): Point {
+  const scale = getShownScale(sheet)
+  return { x: event.offsetX / scale - sheet.width / 2, y: event.offsetY / scale - sheet.height / 2 }
 }
 
 // Watches the pointer and draws while it is pressed.
@@ -63,8 +79,8 @@ export function drawWithPointer(
     if (event.button !== 0 || !event.isPrimary) return // only left click or the first finger
 
     sheet.setPointerCapture(event.pointerId) // keep following the pointer outside the sheet
-    const point = { x: event.offsetX, y: event.offsetY }
-    stroke = { brush: getBrush(), points: [point] }
+    const point = getPoint(event, sheet)
+    stroke = { brush: getBrush(), points: [point], sheetSize: { width: sheet.width, height: sheet.height } }
     drawLine(pen, point, point, stroke.brush) // a single click makes a dot
   })
 
@@ -72,7 +88,7 @@ export function drawWithPointer(
     if (!stroke || !event.isPrimary) return
 
     const lastPoint = stroke.points[stroke.points.length - 1]
-    const newPoint = { x: event.offsetX, y: event.offsetY }
+    const newPoint = getPoint(event, sheet)
     drawLine(pen, lastPoint, newPoint, stroke.brush)
     stroke.points.push(newPoint)
   })
@@ -94,11 +110,12 @@ export function drawWithPointer(
 export function showBrushPreview(sheet: HTMLCanvasElement, preview: HTMLElement, getBrush: () => Brush) {
   function movePreview(event: PointerEvent) {
     const brush = getBrush()
+    const size = brush.thickness * getShownScale(sheet)
     preview.hidden = false
-    preview.style.left = `${event.offsetX}px`
-    preview.style.top = `${event.offsetY}px`
-    preview.style.width = `${brush.thickness}px`
-    preview.style.height = `${brush.thickness}px`
+    preview.style.left = `${sheet.offsetLeft + event.offsetX}px`
+    preview.style.top = `${sheet.offsetTop + event.offsetY}px`
+    preview.style.width = `${size}px`
+    preview.style.height = `${size}px`
     preview.style.background = brush.tool === 'brush' ? brush.color : 'transparent'
   }
 

@@ -1,53 +1,68 @@
-// Artwork files (.trace): the image, the tracing and the sheet size, kept together in one file.
+// Artwork files (.trace): the image, the tracing and their sizes, kept together in one file.
 //
 // Inside, a .trace file is plain text (JSON) that looks like this:
 //   {
 //     "format": "trace",
-//     "version": 1,
-//     "width": 960,
-//     "height": 640,
-//     "image": "data:image/jpeg;base64,...",   the original image, or null if there is none
-//     "tracing": "data:image/png;base64,..."   the tracing layer, pixel for pixel
+//     "version": 2,
+//     "frameSize": { "width": 1200, "height": 700 },      the frame on screen when it was saved
+//     "originalSize": { "width": 960, "height": 640 },    the sheet when tracing first started, or null
+//     "imageSize": { "width": 800, "height": 640 },       the image on the original sheet, or null
+//     "image": "data:image/jpeg;base64,...",              the image as it was uploaded, or null
+//     "tracing": "data:image/png;base64,..."              the tracing layer, pixel for pixel, or null
 //   }
 //
-// The image is stored exactly as it was uploaded. When the artwork is opened again, the sheet gets
-// the same size and the image is fitted the same way, so the tracing lines up exactly as before.
+// The image and the tracing share the same center, so they line up exactly when opened again.
+//
+// Version 1 files had only one size, "width" and "height", and always enlarged a small image to fit.
+
+import type { Size } from './sheet.ts'
 
 export type Artwork = {
-  width: number
-  height: number
+  frameSize: Size
+  originalSize: Size | null
+  imageSize: Size | null // null also when an older file doesn't say it
   image: Blob | null
-  tracing: Blob // a PNG the size of the sheet
+  tracing: Blob | null
+  isOldVersion?: boolean
 }
 
 export async function artworkToFile(artwork: Artwork) {
   const contents = {
     format: 'trace',
-    version: 1,
-    width: artwork.width,
-    height: artwork.height,
+    version: 2,
+    frameSize: artwork.frameSize,
+    originalSize: artwork.originalSize,
+    imageSize: artwork.imageSize,
     image: artwork.image ? await fileToText(artwork.image) : null,
-    tracing: await fileToText(artwork.tracing),
+    tracing: artwork.tracing ? await fileToText(artwork.tracing) : null,
   }
   return new Blob([JSON.stringify(contents)], { type: 'application/json' })
+}
+
+function isSize(value: any): value is Size {
+  return value?.width > 0 && value?.height > 0
 }
 
 // Fails if the file isn't a .trace artwork.
 export async function fileToArtwork(file: Blob): Promise<Artwork> {
   const contents = JSON.parse(await file.text())
+  if (contents.format !== 'trace') throw new Error('This is not a .trace artwork.')
 
-  const looksRight =
-    contents.format === 'trace' &&
-    typeof contents.width === 'number' &&
-    typeof contents.height === 'number' &&
-    typeof contents.tracing === 'string'
-  if (!looksRight) throw new Error('This is not a .trace artwork.')
+  const isOldVersion = contents.version === 1
+  const oldSize = { width: contents.width, height: contents.height }
+  const frameSize = isOldVersion ? oldSize : contents.frameSize
+  const originalSize = isOldVersion ? oldSize : contents.originalSize
+
+  const looksRight = isSize(frameSize) && (isSize(originalSize) || (originalSize === null && !contents.tracing))
+  if (!looksRight) throw new Error('This .trace artwork is damaged.')
 
   return {
-    width: contents.width,
-    height: contents.height,
+    frameSize,
+    originalSize,
+    imageSize: isSize(contents.imageSize) ? contents.imageSize : null,
     image: contents.image ? await textToFile(contents.image) : null,
-    tracing: await textToFile(contents.tracing),
+    tracing: contents.tracing ? await textToFile(contents.tracing) : null,
+    isOldVersion,
   }
 }
 

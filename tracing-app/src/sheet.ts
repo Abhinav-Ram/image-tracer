@@ -1,36 +1,94 @@
-// The clear sheet: its size, and turning it into a PNG.
+// The clear sheet: how big it is, where it sits in the frame, and turning it into a PNG.
+//
 // The frame is the box on screen. The sheet is the canvas inside it that holds the ink.
+// Resizing the frame never changes the ink's own pixels. They are only shown bigger or smaller,
+// so shrinking the frame and enlarging it again loses nothing.
 
-export function setFrameSize(frame: HTMLElement, width: number, height: number) {
-  frame.style.width = `${width}px`
-  frame.style.height = `${height}px`
+export type Size = { width: number; height: number }
+
+const largestSheetSide = 16000 // browsers can't make a canvas much bigger than this
+const faintestInk = 8 // out of 255. Erasing can leave specks too faint to see, which don't count as ink
+
+// How many times bigger the content has to be shown so that all of it just fits in the frame.
+export function scaleToFit(content: Size, frame: Size) {
+  return Math.min(frame.width / content.width, frame.height / content.height)
 }
 
-// Makes the sheet the same size as its frame.
-// Changing a canvas's size wipes it, so this must only run while the sheet is empty.
-export function matchSheetToFrame(sheet: HTMLCanvasElement, frame: HTMLElement) {
-  sheet.width = frame.clientWidth
-  sheet.height = frame.clientHeight
+// The content is everything that must stay visible: the original sheet plus any ink beside it.
+// Only ink that is really there counts, in any color, even white. Erased and empty places don't.
+// The content grows equally on both sides, so the image always stays in the center.
+export function getContentSize(original: Size, sheet: HTMLCanvasElement): Size {
+  const { width, height } = sheet
+  if (width <= original.width && height <= original.height) return original // there is no space beside it
+
+  // Looks at a copy, because reading pixels can make the browser draw on that canvas more slowly.
+  const copy = document.createElement('canvas')
+  copy.width = width
+  copy.height = height
+  const pen = copy.getContext('2d', { willReadFrequently: true })!
+  pen.drawImage(sheet, 0, 0)
+  const pixels = pen.getImageData(0, 0, width, height).data // 4 numbers per pixel: red, green, blue, opacity
+
+  // How far the original sheet and the ink reach from the center.
+  let reachX = original.width / 2
+  let reachY = original.height / 2
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const opacity = pixels[(y * width + x) * 4 + 3]
+      if (opacity < faintestInk) continue
+      reachX = Math.max(reachX, width / 2 - x, x + 1 - width / 2)
+      reachY = Math.max(reachY, height / 2 - y, y + 1 - height / 2)
+    }
+  }
+  return { width: 2 * reachX, height: 2 * reachY }
 }
 
-// Turns the sheet into a PNG file. The photo is a separate element, so it is never included.
+// The sheet covers the whole frame, so the empty space beside the content can be drawn on too.
+export function getSheetSize(content: Size, frame: Size): Size {
+  const scale = scaleToFit(content, frame)
+  // Adds whole pixels on both sides, so the content stays exactly in the center.
+  const grow = (side: number, frameSide: number) => {
+    const visible = Math.min(frameSide / scale, largestSheetSide)
+    return side + 2 * Math.max(0, Math.floor((visible - side) / 2 + 0.001)) // 0.001 covers tiny rounding errors
+  }
+  return { width: grow(content.width, frame.width), height: grow(content.height, frame.height) }
+}
+
+// Where the sheet goes inside the frame: in the center, shown at the given scale.
+export function getSheetPlace(sheet: Size, frame: Size, scale: number) {
+  const width = sheet.width * scale
+  const height = sheet.height * scale
+  return {
+    left: Math.round((frame.width - width) / 2),
+    top: Math.round((frame.height - height) / 2),
+    width,
+    height,
+  }
+}
+
+// How many times bigger than its real pixels the sheet is being shown right now.
+export function getShownScale(sheet: HTMLCanvasElement) {
+  return sheet.getBoundingClientRect().width / sheet.width
+}
+
+// Makes a picture of the given size, with the sheet in the center, as a PNG file.
+// The photo is a separate element, so it is never included.
 // With a background color, the PNG gets that color behind the ink. Without one, it stays clear.
-export function sheetToPng(sheet: HTMLCanvasElement, background?: string): Promise<Blob> {
-  const picture = background ? addBackground(sheet, background) : sheet
+export function sheetToPng(sheet: HTMLCanvasElement, size: Size, scale: number, background?: string): Promise<Blob> {
+  const picture = document.createElement('canvas')
+  picture.width = size.width
+  picture.height = size.height
+
+  const pen = picture.getContext('2d')!
+  if (background) {
+    pen.fillStyle = background
+    pen.fillRect(0, 0, picture.width, picture.height)
+  }
+  const place = getSheetPlace(sheet, size, scale)
+  pen.imageSmoothingQuality = 'high'
+  pen.drawImage(sheet, place.left, place.top, place.width, place.height)
+
   return new Promise((resolve, reject) => {
     picture.toBlob((png) => (png ? resolve(png) : reject(new Error('The sheet could not be saved.'))), 'image/png')
   })
-}
-
-// Makes a copy of the sheet with a color filled in behind the ink. The sheet itself stays clear.
-function addBackground(sheet: HTMLCanvasElement, color: string) {
-  const copy = document.createElement('canvas')
-  copy.width = sheet.width
-  copy.height = sheet.height
-
-  const pen = copy.getContext('2d')!
-  pen.fillStyle = color
-  pen.fillRect(0, 0, copy.width, copy.height)
-  pen.drawImage(sheet, 0, 0)
-  return copy
 }

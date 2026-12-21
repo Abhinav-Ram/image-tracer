@@ -53,7 +53,8 @@ const fontSizeChooser = find<HTMLSelectElement>('font-size')
 const uploadImageButton = find<HTMLButtonElement>('upload-image')
 const imageChooser = find<HTMLInputElement>('image-chooser')
 const artworkChooser = find<HTMLInputElement>('artwork-chooser')
-const modeButton = find<HTMLButtonElement>('mode')
+const tracingModeButton = find<HTMLButtonElement>('tracing-mode')
+const resizingModeButton = find<HTMLButtonElement>('resizing-mode')
 const corner = find('corner')
 const toolButtons = {
   brush: find('brush'),
@@ -330,13 +331,19 @@ function setTracing(on: boolean) {
   isTracing = on
   if (isTracing && !originalSize) originalSize = getFrameSize()
 
-  modeButton.textContent = isTracing ? 'Resizing mode' : 'Tracing mode'
+  tracingModeButton.classList.toggle('selected', isTracing)
+  resizingModeButton.classList.toggle('selected', !isTracing)
   sheet.classList.toggle('tracing', isTracing)
   corner.hidden = isTracing
   updateButtons()
 }
 
-modeButton.addEventListener('click', () => setTracing(!isTracing))
+tracingModeButton.addEventListener('click', () => {
+  if (!isTracing) setTracing(true)
+})
+resizingModeButton.addEventListener('click', () => {
+  if (isTracing) setTracing(false)
+})
 
 const isSameSize = (a: Size, b: Size) => a.width === b.width && a.height === b.height
 
@@ -685,7 +692,7 @@ function updateButtons() {
   clearButton.disabled = !isTracing || !hasTracing()
   uploadImageButton.disabled = isTracing || hasTracing() || getTexts().length > 0 // a new image wouldn't match
   moveTextButton.disabled = selectedText === null
-  for (const button of [newButton, loadButton, downloadButton, exportImageButton, exportWhiteButton, exportTransparentButton, modeButton]) {
+  for (const button of [newButton, loadButton, downloadButton, exportImageButton, exportWhiteButton, exportTransparentButton, tracingModeButton, resizingModeButton]) {
     button.disabled = false
   }
 
@@ -694,7 +701,7 @@ function updateButtons() {
   for (const button of Object.values(toolButtons)) (button as HTMLButtonElement).disabled = waiting !== null
   if (waiting) {
     const menuButtons = document.querySelectorAll<HTMLButtonElement>('.menu button')
-    for (const button of [...menuButtons, modeButton]) button.disabled = true
+    for (const button of [...menuButtons, tracingModeButton, resizingModeButton]) button.disabled = true
   }
 }
 

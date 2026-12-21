@@ -54,8 +54,11 @@
       </div>
 
       <div class="toolbar">
-        <!-- The button names the mode it switches to -->
-        <button id="mode">Tracing mode</button>
+        <!-- Which mode you are in. The blue half is the current mode; clicking the other half switches to it. -->
+        <div class="mode-switch">
+          <button id="tracing-mode">Tracing</button>
+          <button id="resizing-mode" class="selected">Resizing</button>
+        </div>
 
         <!-- The text tool's font and size. main.ts adds the choices. -->
         <select id="font" title="Font" aria-label="Font"></select>

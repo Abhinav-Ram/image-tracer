@@ -124,6 +124,35 @@ button:disabled {
   font: inherit;
 }
 
+/* Tracing | Resizing. The current mode is blue. */
+.mode-switch {
+  display: flex;
+}
+
+.mode-switch button {
+  border-radius: 0;
+}
+
+.mode-switch button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.mode-switch button:last-child {
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+}
+
+.mode-switch button.selected {
+  color: white;
+  background: #1769b5;
+  border-color: #1769b5;
+}
+
+.mode-switch button:disabled.selected {
+  background: #8fb4d8;
+  border-color: #8fb4d8;
+}
+
 .checkboxes {
   display: flex;
   flex-direction: column;

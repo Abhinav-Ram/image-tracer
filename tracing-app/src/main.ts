@@ -720,6 +720,19 @@ document.addEventListener('keydown', (event) => {
   button.click()
 })
 
+// While a shape or text waits: Escape is [x], and Enter (Return on a Mac) is [✓].
+// Inside text, Shift+Enter starts a new line instead.
+document.addEventListener('keydown', (event) => {
+  if (!waiting || document.querySelector('dialog[open]')) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelWaiting()
+  } else if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault() // no new line in the text
+    acceptWaiting()
+  }
+})
+
 // Tools and colors
 
 const thickest = { brush: 60, eraser: 120, shape: 60 }

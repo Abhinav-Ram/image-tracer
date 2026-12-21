@@ -1,28 +1,34 @@
 // Undo and redo.
-// The app remembers every step: a stroke, a fill, clearing the sheet, or a new view after resizing.
+// The app remembers every step: a mark (stroke, fill or shape), clearing the sheet, a new view after resizing,
+// or a change to the text layer.
 // To undo, it forgets the last step and shows the artwork again with the steps that are left.
 //
 // A reopened artwork's tracing is the starting layer. Like in Paint, undo can't go back past it.
+//
+// A text step holds the whole text layer as it is after that step. Moving a piece of text onto the
+// tracing is one text step that also has a mark.
 
-import type { Stroke } from './brush.ts'
-import type { Fill } from './fill.ts'
+import type { Mark } from './brush.ts'
 import type { Size } from './sheet.ts'
+import type { TextMark, TextPiece } from './text.ts'
 
 // The frame's size, and the size of the content that was fitted into it.
 // contentSize is null if tracing hadn't started yet.
 export type View = { frameSize: Size; contentSize: Size | null }
 
-type Step = { mark: Stroke | Fill } | { clear: true } | { view: View }
+type Step = { mark: Mark } | { clear: true } | { view: View } | { texts: TextPiece[]; mark?: TextMark }
 
 let startingLayer: ImageBitmap | null = null // what was on the sheet before any of these steps
 let startingView: View = { frameSize: { width: 0, height: 0 }, contentSize: null }
+let startingTexts: TextPiece[] = []
 const steps: Step[] = [] // oldest first
 const undoneSteps: Step[] = [] // what redo can bring back
 
-// Forgets everything and starts again from the given layer (or from a clear sheet) and view.
-export function startOver(layer: ImageBitmap | null, view: View) {
+// Forgets everything and starts again from the given layer (or from a clear sheet), view and text.
+export function startOver(layer: ImageBitmap | null, view: View, texts: TextPiece[] = []) {
   startingLayer = layer
   startingView = view
+  startingTexts = texts
   steps.length = 0
   undoneSteps.length = 0
 }
@@ -49,9 +55,15 @@ export function getStartingLayer() {
   return findLastClear() === -1 ? startingLayer : null
 }
 
-// All the strokes and fills on the sheet, oldest first.
+// All the marks on the sheet, oldest first.
 export function getMarks() {
-  return steps.slice(findLastClear() + 1).flatMap((step) => ('mark' in step ? [step.mark] : []))
+  return steps.slice(findLastClear() + 1).flatMap((step) => ('mark' in step && step.mark ? [step.mark] : []))
+}
+
+// The pieces of text on the text layer. Clearing the sheet doesn't touch them.
+export function getTexts() {
+  const textSteps = steps.flatMap((step) => ('texts' in step ? [step.texts] : []))
+  return textSteps[textSteps.length - 1] ?? startingTexts
 }
 
 // The view after the last resize.

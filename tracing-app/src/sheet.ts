@@ -91,12 +91,14 @@ export function getShownScale(sheet: HTMLCanvasElement) {
 // Makes a picture of the given size, with the sheet in the center, as a PNG file.
 // background is a color to put behind the ink. Without one, the PNG stays clear.
 // photo goes on top of that color and under the ink. photo.size is its size on the sheet.
+// textLayer goes on top of the ink. It is as big as the sheet.
 export function sheetToPng(
   sheet: HTMLCanvasElement,
   size: Size,
   scale: number,
   background?: string,
   photo?: { element: HTMLImageElement; size: Size },
+  textLayer?: HTMLCanvasElement,
 ): Promise<Blob> {
   const picture = document.createElement('canvas')
   picture.width = size.width
@@ -114,6 +116,7 @@ export function sheetToPng(
     pen.drawImage(photo.element, box.left, box.top, box.width, box.height)
   }
   pen.drawImage(sheet, place.left, place.top, place.width, place.height)
+  if (textLayer) pen.drawImage(textLayer, place.left, place.top, place.width, place.height)
 
   return new Promise((resolve, reject) => {
     picture.toBlob((png) => (png ? resolve(png) : reject(new Error('The sheet could not be saved.'))), 'image/png')

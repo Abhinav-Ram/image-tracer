@@ -2,17 +2,19 @@
 // Points are counted from the center of the sheet, because the center stays put when the frame is resized.
 
 import { drawFill, type Fill } from './fill.ts'
+import { drawShape, type Shape } from './shapes.ts'
 import { getShownScale, type Size } from './sheet.ts'
+import { drawText, type TextMark } from './text.ts'
 
 export type Point = { x: number; y: number }
 
 export type Brush = {
-  tool: 'brush' | 'eraser' | 'line'
+  tool: 'brush' | 'eraser'
   color: string
   thickness: number
 }
 
-// One press, drag and release. A straight line has only two points: its ends.
+// One press, drag and release.
 export type Stroke = {
   brush: Brush
   points: Point[]
@@ -41,14 +43,12 @@ function drawStroke(pen: CanvasRenderingContext2D, { brush, points }: Stroke) {
   }
 }
 
+// Anything that leaves ink on the sheet.
+export type Mark = Stroke | Fill | Shape | TextMark
+
 // Gives the sheet a size, which also wipes it. Then puts back the starting layer (if there is one)
-// and draws all the given strokes and fills again, oldest first.
-export function redrawSheet(
-  sheet: HTMLCanvasElement,
-  size: Size,
-  startingLayer: ImageBitmap | null,
-  marks: (Stroke | Fill)[],
-) {
+// and draws all the given marks again, oldest first.
+export function redrawSheet(sheet: HTMLCanvasElement, size: Size, startingLayer: ImageBitmap | null, marks: Mark[]) {
   sheet.width = size.width
   sheet.height = size.height
 
@@ -68,7 +68,9 @@ export function redrawSheet(
     pen.rect(-sheetSize.width / 2, -sheetSize.height / 2, sheetSize.width, sheetSize.height)
     pen.clip() // stay inside the sheet as it was then
 
-    drawStroke(pen, mark)
+    if ('shape' in mark) drawShape(pen, mark)
+    else if ('textPiece' in mark) drawText(pen, mark.textPiece)
+    else drawStroke(pen, mark)
     pen.restore()
   }
 }
@@ -90,7 +92,6 @@ export function drawWithPointer(
 ) {
   const pen = sheet.getContext('2d')!
   let stroke: Stroke | null = null // null means nothing is being drawn
-  const sheetBefore = document.createElement('canvas') // the sheet as it was before the current straight line
 
   sheet.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !event.isPrimary) return // only left click or the first finger
@@ -101,12 +102,6 @@ export function drawWithPointer(
     sheet.setPointerCapture(event.pointerId) // keep following the pointer outside the sheet
     const point = getPoint(event, sheet)
     stroke = { brush, points: [point], sheetSize: { width: sheet.width, height: sheet.height } }
-
-    if (stroke.brush.tool === 'line') {
-      sheetBefore.width = sheet.width
-      sheetBefore.height = sheet.height
-      sheetBefore.getContext('2d')!.drawImage(sheet, 0, 0)
-    }
     drawStroke(pen, stroke)
   })
 
@@ -114,16 +109,6 @@ export function drawWithPointer(
     if (!stroke || !event.isPrimary) return
 
     const newPoint = getPoint(event, sheet)
-
-    // A straight line follows the pointer: put the sheet back as it was, then draw the line to its new end.
-    if (stroke.brush.tool === 'line') {
-      stroke.points = [stroke.points[0], newPoint]
-      pen.globalCompositeOperation = 'copy' // replace everything, also the clear parts
-      pen.drawImage(sheetBefore, -sheet.width / 2, -sheet.height / 2)
-      drawStroke(pen, stroke)
-      return
-    }
-
     const lastPoint = stroke.points[stroke.points.length - 1]
     drawLine(pen, lastPoint, newPoint, stroke.brush)
     stroke.points.push(newPoint)

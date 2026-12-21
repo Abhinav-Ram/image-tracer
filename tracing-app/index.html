@@ -21,9 +21,9 @@
             <div class="has-side-menu">
               <button id="export-image">Export as image ▸</button>
               <div class="menu side-menu">
+                <!-- Both follow "Show image" and "Show text", like what is on screen -->
                 <button id="export-white">White background<span class="shortcut" data-mac="⇧⌘S" data-windows="Ctrl+Shift+S"></span></button>
                 <button id="export-transparent">Transparent background</button>
-                <button id="export-with-image">Image background</button>
               </div>
             </div>
           </div>
@@ -40,6 +40,14 @@
           </div>
         </div>
 
+        <div class="menu-holder">
+          <button aria-expanded="false">Text</button>
+          <div class="menu" hidden>
+            <!-- Only works while a piece of text is selected -->
+            <button id="move-text" disabled>Move text to tracing layer</button>
+          </div>
+        </div>
+
         <!-- Hidden file choosers. accept= greys out other kinds of files. -->
         <input id="image-chooser" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden />
         <input id="artwork-chooser" type="file" accept=".trace" hidden />
@@ -49,37 +57,62 @@
         <!-- The button names the mode it switches to -->
         <button id="mode">Tracing mode</button>
 
-        <!-- Sets the thickness of the selected tool -->
+        <!-- The text tool's font and size. main.ts adds the choices. -->
+        <select id="font" title="Font" aria-label="Font"></select>
+        <select id="font-size" title="Font size" aria-label="Font size"></select>
+
+        <!-- Sets the thickness of the selected tool. All the shapes share one. -->
         <input id="thickness" type="range" min="1" title="Thickness" aria-label="Thickness" />
 
-        <div class="tools">
-          <button id="eraser" title="Eraser" aria-label="Eraser">
-            <svg viewBox="0 0 24 24">
-              <path d="M9 20 2.5 13.5 13 3l8.5 8.5L13 20z" fill="#f6a5b5" />
-              <path d="M9 20 2.5 13.5 7 9l8.5 8.5L13 20z" fill="#fff" />
-              <path d="M9 20 2.5 13.5 13 3l8.5 8.5L13 20zM7 9l8.5 8.5M7 21.5h14" />
-            </svg>
-          </button>
-          <button id="brush" title="Brush" aria-label="Brush">
-            <svg viewBox="0 0 24 24">
-              <path d="M20.5 2c1.5 0 2 1.2 1.3 2.5L14 15l-4-4z" fill="#e0a050" />
-              <path d="m10 11 4 4-1.7 1.7-4-4z" fill="#c9ced6" />
-              <path d="M8.3 12.7c-3 0-4.3 1.8-4.5 4.3-.1 1.7-.8 2.8-1.8 3.7 4.5 1.3 10 .6 10.3-4z" fill="#3b6fd4" />
-            </svg>
-          </button>
-          <button id="fill" title="Fill" aria-label="Fill">
-            <svg viewBox="0 0 24 24">
-              <path d="m10.5 4.5 8 8-7.5 7.5-8-8z" fill="#e4e8ee" />
-              <path d="M4.5 13.5h13l-6.5 6.5z" fill="#3b6fd4" stroke="none" />
-              <path d="m10.5 4.5 8 8-7.5 7.5-8-8zM12 10V4a2.5 2.5 0 0 0-5 0v4" />
-              <path d="M20.5 14.5c1.2 1.8 2 3 2 4.2a2 2 0 0 1-4 0c0-1.2.8-2.4 2-4.2z" fill="#3b6fd4" />
-            </svg>
-          </button>
-          <button id="line" title="Line" aria-label="Line">
-            <svg viewBox="0 0 24 24">
-              <path d="m4 4 16 16" stroke-width="2" />
-            </svg>
-          </button>
+        <!-- The two 2×2 grids sit right next to each other -->
+        <div class="tool-grids">
+          <div class="tools">
+            <button id="eraser" title="Eraser" aria-label="Eraser">
+              <svg viewBox="0 0 24 24">
+                <path d="M9 20 2.5 13.5 13 3l8.5 8.5L13 20z" fill="#f6a5b5" />
+                <path d="M9 20 2.5 13.5 7 9l8.5 8.5L13 20z" fill="#fff" />
+                <path d="M9 20 2.5 13.5 13 3l8.5 8.5L13 20zM7 9l8.5 8.5M7 21.5h14" />
+              </svg>
+            </button>
+            <button id="brush" title="Brush" aria-label="Brush">
+              <svg viewBox="0 0 24 24">
+                <path d="M20.5 2c1.5 0 2 1.2 1.3 2.5L14 15l-4-4z" fill="#e0a050" />
+                <path d="m10 11 4 4-1.7 1.7-4-4z" fill="#c9ced6" />
+                <path d="M8.3 12.7c-3 0-4.3 1.8-4.5 4.3-.1 1.7-.8 2.8-1.8 3.7 4.5 1.3 10 .6 10.3-4z" fill="#3b6fd4" />
+              </svg>
+            </button>
+            <button id="fill" title="Fill" aria-label="Fill">
+              <svg viewBox="0 0 24 24">
+                <path d="m10.5 4.5 8 8-7.5 7.5-8-8z" fill="#e4e8ee" />
+                <path d="M4.5 13.5h13l-6.5 6.5z" fill="#3b6fd4" stroke="none" />
+                <path d="m10.5 4.5 8 8-7.5 7.5-8-8zM12 10V4a2.5 2.5 0 0 0-5 0v4" />
+                <path d="M20.5 14.5c1.2 1.8 2 3 2 4.2a2 2 0 0 1-4 0c0-1.2.8-2.4 2-4.2z" fill="#3b6fd4" />
+              </svg>
+            </button>
+            <button id="text" title="Text" aria-label="Text">
+              <svg viewBox="0 0 24 24">
+                <path d="M5 20 12 4l7 16M8 14h8" stroke-width="2" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="tools">
+            <button id="oval" title="Oval" aria-label="Oval">
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="8" stroke-width="2" />
+              </svg>
+            </button>
+            <button id="rectangle" title="Rectangle" aria-label="Rectangle">
+              <svg viewBox="0 0 24 24">
+                <rect x="4" y="4" width="16" height="16" stroke-width="2" />
+              </svg>
+            </button>
+            <button id="line" title="Line" aria-label="Line">
+              <svg viewBox="0 0 24 24">
+                <path d="m4 4 16 16" stroke-width="2" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         <!-- main.ts adds one button per color before the rainbow circle, which opens the browser's color picker -->
@@ -87,16 +120,51 @@
           <input id="custom-color" type="color" title="Custom color" aria-label="Custom color" />
         </div>
 
-        <label><input id="show-photo" type="checkbox" checked /> Show image</label>
+        <div class="checkboxes">
+          <label><input id="show-photo" type="checkbox" checked /> Show image</label>
+          <label><input id="show-text" type="checkbox" checked /> Show text</label>
+        </div>
       </div>
     </header>
 
     <main class="workspace">
-      <!-- The image is underneath and the clear sheet is on top -->
+      <!-- The image is underneath, the clear sheet is on it, and the text layer is on top -->
       <div id="frame" class="frame">
         <img id="photo" class="photo" alt="" hidden />
         <canvas id="sheet" class="sheet"></canvas>
+        <canvas id="text-layer" class="text-layer"></canvas>
         <div id="brush-preview" class="brush-preview" hidden></div>
+
+        <!-- The box around a shape or text that isn't set in place yet. selector.ts places it. -->
+        <!-- data-drag says which sides each part moves when it is dragged. -->
+        <div id="selector" class="selector" hidden>
+          <div class="selector-inside" data-drag="move"></div>
+          <textarea id="text-input" class="text-input" spellcheck="false" hidden></textarea>
+          <div class="selector-edge top" data-drag="top"></div>
+          <div class="selector-edge bottom" data-drag="bottom"></div>
+          <div class="selector-edge left" data-drag="left"></div>
+          <div class="selector-edge right" data-drag="right"></div>
+          <div class="selector-handle top left" data-drag="top left"></div>
+          <div class="selector-handle top middle" data-drag="top"></div>
+          <div class="selector-handle top right" data-drag="top right"></div>
+          <div class="selector-handle middle left" data-drag="left"></div>
+          <div class="selector-handle middle right" data-drag="right"></div>
+          <div class="selector-handle bottom left" data-drag="bottom left"></div>
+          <div class="selector-handle bottom middle" data-drag="bottom"></div>
+          <div class="selector-handle bottom right" data-drag="bottom right"></div>
+          <div class="selector-buttons cancel-accept">
+            <button id="cancel" title="Cancel" aria-label="Cancel">✕</button>
+            <button id="accept" title="Done" aria-label="Done">✓</button>
+          </div>
+          <div class="selector-buttons edit-delete">
+            <button id="edit-text" title="Edit text" aria-label="Edit text">
+              <svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4" /></svg>
+            </button>
+            <button id="delete-text" title="Delete text" aria-label="Delete text">
+              <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+            </button>
+          </div>
+        </div>
         <div id="corner" class="corner" title="Drag to resize"></div>
       </div>
     </main>

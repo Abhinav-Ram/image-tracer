@@ -62,6 +62,12 @@ button:disabled {
   border-color: #ddd;
 }
 
+/* The two grids of tools, with no extra space between them */
+.tool-grids {
+  display: flex;
+  gap: 2px;
+}
+
 /* The tool icons, two by two */
 .tools {
   display: grid;
@@ -95,6 +101,40 @@ button:disabled {
   stroke-width: 1.2;
   stroke-linejoin: round;
   stroke-linecap: round;
+}
+
+.checkboxes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+select {
+  font: inherit;
+  padding: 5px 4px;
+}
+
+/* The font list draws its own menu, so each font name can show in its own font.
+   Browsers that can't do this show their normal list instead. */
+#font,
+#font::picker(select) {
+  appearance: base-select;
+}
+
+#font {
+  width: 170px; /* room for the longest font name */
+  border: 1px solid #aaa;
+  border-radius: 4px;
+  background: white;
+}
+
+#font::picker(select) {
+  border: 1px solid #aaa;
+  border-radius: 4px;
+}
+
+#font option {
+  padding: 4px 8px;
 }
 
 .colors {
@@ -234,6 +274,183 @@ button:disabled {
   pointer-events: auto;
   cursor: crosshair;
   touch-action: none; /* on touch screens, draw instead of scrolling */
+}
+
+.sheet.tracing.text-tool {
+  cursor: text;
+}
+
+/* Above the tracing, but the pointer goes through it to the sheet */
+.text-layer {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The box around a shape or text that isn't set in place yet */
+.selector {
+  position: absolute;
+  outline: 1px dashed #1769b5;
+  touch-action: none;
+}
+
+/* For shapes, the middle moves the box */
+.selector-inside {
+  position: absolute;
+  inset: 0;
+  cursor: move;
+}
+
+.selector.edges-move .selector-inside {
+  display: none;
+}
+
+/* The thin strips along the edges resize a shape, or move a text box */
+.selector-edge {
+  position: absolute;
+}
+.selector-edge.top,
+.selector-edge.bottom {
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: ns-resize;
+}
+.selector-edge.left,
+.selector-edge.right {
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+.selector-edge.top {
+  top: -4px;
+}
+.selector-edge.bottom {
+  bottom: -4px;
+}
+.selector-edge.left {
+  left: -4px;
+}
+.selector-edge.right {
+  right: -4px;
+}
+.selector.edges-move .selector-edge {
+  cursor: move;
+}
+
+/* The small squares at the corners and in the middle of each edge */
+.selector-handle {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: -4px 0 0 -4px; /* centered on its spot */
+  background: white;
+  border: 1px solid #1769b5;
+}
+.selector-handle.top {
+  top: 0;
+}
+.selector-handle.middle:is(.left, .right) {
+  top: 50%;
+}
+.selector-handle.bottom {
+  top: 100%;
+}
+.selector-handle.left {
+  left: 0;
+}
+.selector-handle:is(.top, .bottom).middle {
+  left: 50%;
+}
+.selector-handle.right {
+  left: 100%;
+}
+.selector-handle:is(.top.left, .bottom.right) {
+  cursor: nwse-resize;
+}
+.selector-handle:is(.top.right, .bottom.left) {
+  cursor: nesw-resize;
+}
+.selector-handle:is(.top.middle, .bottom.middle) {
+  cursor: ns-resize;
+}
+.selector-handle.middle:is(.left, .right) {
+  cursor: ew-resize;
+}
+
+/* A selected piece of text can't be moved or resized until its pencil is clicked */
+.selector:not([data-buttons='cancel-accept']) :is(.selector-inside, .selector-edge, .selector-handle) {
+  display: none;
+}
+.selector:not([data-buttons='cancel-accept']) {
+  pointer-events: none;
+}
+
+/* [x|✓] for a waiting shape or text, or the pencil and bin for selected text. Both at the bottom right. */
+.selector-buttons {
+  position: absolute;
+  top: 100%;
+  display: none;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+.selector.buttons-above .selector-buttons {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 6px;
+}
+.selector-buttons {
+  right: 0;
+}
+.selector[data-buttons='cancel-accept'] .cancel-accept,
+.selector[data-buttons='edit-delete'] .edit-delete {
+  display: flex;
+}
+
+.selector-buttons button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  cursor: default;
+}
+.selector-buttons button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.selector-buttons button:last-child {
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+}
+.selector-buttons button:hover {
+  background: #d6e8fb;
+}
+.selector-buttons svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: #333;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* Where text is typed. main.ts sets its font, size and color to match the text layer. */
+.text-input {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 /* Circle around the pointer. Dark and light rings keep it visible on any photo. */

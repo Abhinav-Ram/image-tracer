@@ -13,6 +13,7 @@ import {
   getView,
   getStartingLayer,
   getMarks,
+  getTexts,
   hasTracing,
   redo,
   startOver,
@@ -21,7 +22,10 @@ import {
 import { setUpMenus } from './menus.ts'
 import { askToEnlargeSheet, closePhoto, fitPhoto, getRealSize, isBiggerThanSheet, openPhoto } from './photo.ts'
 import { resizeWithPointer } from './resize.ts'
+import { dragOutBox, hideSelector, placeSelector, setSelectorBox, setUpSelector, showSelector, type Box } from './selector.ts'
+import { drawShape, type Shape, type ShapeKind } from './shapes.ts'
 import { getContentSize, getPhotoPlace, getSheetPlace, getSheetSize, getShownScale, scaleToFit, sheetToPng, type Size } from './sheet.ts'
+import { drawTextLayer, findTextAt, fonts, fontSizes, getFont, getLineHeight, getSmallestBox, growBox, type TextPiece } from './text.ts'
 
 // Finds an element in index.html by its id.
 function find<T extends HTMLElement>(id: string) {
@@ -32,12 +36,25 @@ const frame = find('frame')
 const sheet = find<HTMLCanvasElement>('sheet')
 const photo = find<HTMLImageElement>('photo')
 const showPhoto = find<HTMLInputElement>('show-photo')
+const showText = find<HTMLInputElement>('show-text')
+const textLayer = find<HTMLCanvasElement>('text-layer')
+const textInput = find<HTMLTextAreaElement>('text-input')
+const fontChooser = find<HTMLSelectElement>('font')
+const fontSizeChooser = find<HTMLSelectElement>('font-size')
 const uploadImageButton = find<HTMLButtonElement>('upload-image')
 const imageChooser = find<HTMLInputElement>('image-chooser')
 const artworkChooser = find<HTMLInputElement>('artwork-chooser')
 const modeButton = find<HTMLButtonElement>('mode')
 const corner = find('corner')
-const toolButtons = { brush: find('brush'), eraser: find('eraser'), fill: find('fill'), line: find('line') }
+const toolButtons = {
+  brush: find('brush'),
+  eraser: find('eraser'),
+  fill: find('fill'),
+  text: find('text'),
+  oval: find('oval'),
+  rectangle: find('rectangle'),
+  line: find('line'),
+}
 const thicknessSlider = find<HTMLInputElement>('thickness')
 const undoButton = find<HTMLButtonElement>('undo')
 const redoButton = find<HTMLButtonElement>('redo')
@@ -45,21 +62,36 @@ const clearButton = find<HTMLButtonElement>('clear')
 const newButton = find<HTMLButtonElement>('new-artwork')
 const loadButton = find<HTMLButtonElement>('load-artwork')
 const downloadButton = find<HTMLButtonElement>('download-trace')
+const exportImageButton = find<HTMLButtonElement>('export-image')
 const exportWhiteButton = find<HTMLButtonElement>('export-white')
+const exportTransparentButton = find<HTMLButtonElement>('export-transparent')
+const moveTextButton = find<HTMLButtonElement>('move-text')
 
 // What the app needs to remember
 
-type Tool = Brush['tool'] | 'fill'
+type Tool = Brush['tool'] | 'fill' | 'text' | ShapeKind
 
 let tool: Tool = 'brush'
 let color = colors[0].value
-const thickness = { brush: 6, eraser: 24, line: 6 } // each tool keeps its own
+const thickness = { brush: 6, eraser: 24, shape: 6 } // the brush and eraser keep their own. All the shapes share one
+let font = fonts[0]
+let fontSize = 24
 let isTracing = false // false means resizing mode
 let originalSize: Size | null = null // the sheet's size when tracing first started. Everything is scaled from it
 let photoSize: Size | null = null // the image's size on the original sheet
 let imageFile: Blob | null = null // the uploaded image, kept as it was so it can go into a .trace file
 let artworkName = 'Untitled' // used to fill in the name when saving
 let hasUnsavedChanges = false
+
+// A shape or piece of text that is waiting for [x] or [✓]. Nothing else can happen until then.
+// For a shape, sheetBefore is the sheet as it was before the shape, so the shape can be moved around on it.
+// For text, index is the number of the piece being edited, or null for a new piece.
+let waiting:
+  | { shape: Shape; sheetBefore: HTMLCanvasElement }
+  | { textPiece: TextPiece; index: number | null }
+  | null = null
+
+let selectedText: number | null = null // the number of the selected piece of text, if one is selected
 
 // Showing the frame, the image and the tracing
 
@@ -71,8 +103,16 @@ const getFrameSize = () => getView().frameSize
 // so the picture never jumps in the middle of tracing. Before tracing, it is just the frame itself.
 const getShownContent = () => getView().contentSize ?? originalSize ?? getFrameSize()
 
-// What has to fit in the frame at the next resize: the original sheet and the ink there is now.
-const measureContent = () => originalSize && getContentSize(originalSize, sheet)
+// What has to fit in the frame at the next resize: the original sheet, the ink there is now, and the text.
+function measureContent() {
+  if (!originalSize) return null
+  let { width, height } = getContentSize(originalSize, sheet)
+  for (const { box } of getTexts()) {
+    width = Math.max(width, Math.ceil(2 * Math.max(-box.left, box.left + box.width)))
+    height = Math.max(height, Math.ceil(2 * Math.max(-box.top, box.top + box.height)))
+  }
+  return { width, height }
+}
 
 // Gives the frame a size, and puts the image and the sheet in its center, scaled together to fit.
 function placeInFrame(frameSize: Size, content: Size) {
@@ -85,6 +125,9 @@ function placeInFrame(frameSize: Size, content: Size) {
   sheet.style.top = `${place.top}px`
   sheet.style.width = `${place.width}px`
   sheet.style.height = `${place.height}px`
+  textLayer.style.cssText = sheet.style.cssText // the text layer always lies exactly on the sheet
+  placeSelector()
+  styleTextInput()
 
   // Until tracing starts, the image is fitted to the frame again every time.
   if (!originalSize) photoSize = imageFile && fitPhoto(photo, frameSize)
@@ -105,7 +148,14 @@ function showEverything() {
   const content = getShownContent()
   redrawSheet(sheet, getSheetSize(content, frameSize), getStartingLayer(), getMarks())
   placeInFrame(frameSize, content)
+  showTextLayer()
   updateButtons()
+}
+
+// Draws the text layer again, without the piece that is being typed in, because the typing box shows that one.
+function showTextLayer() {
+  const editing = waiting && 'textPiece' in waiting ? waiting.index : null
+  drawTextLayer(textLayer, sheet, getTexts().filter((_, i) => i !== editing))
 }
 
 // File menu
@@ -114,6 +164,7 @@ setUpMenus()
 
 // Puts an artwork on screen. Fails if a part of it can't be opened, and then nothing changes.
 async function showArtwork(artwork: Artwork) {
+  unselectText()
   const tracing = artwork.tracing && (await createImageBitmap(artwork.tracing))
   if (artwork.image) await openPhoto(artwork.image, photo)
   else closePhoto(photo)
@@ -127,7 +178,7 @@ async function showArtwork(artwork: Artwork) {
 
   // The saved tracing is as big as the content was, so it is shown the same way again.
   const contentSize = tracing && { width: tracing.width, height: tracing.height }
-  startOver(tracing, { frameSize: artwork.frameSize, contentSize })
+  startOver(tracing, { frameSize: artwork.frameSize, contentSize }, artwork.texts)
   setTracing(false)
   showEverything()
 }
@@ -155,6 +206,7 @@ async function exportArtwork() {
     imageSize: photoSize,
     image: imageFile,
     tracing,
+    texts: getTexts(),
   })
 
   const savedName = await saveFile(file, `${artworkName}.trace`, 'Tracing artwork')
@@ -168,7 +220,7 @@ async function exportArtwork() {
 newButton.addEventListener('click', async () => {
   if (!(await okToReplaceArtwork())) return
 
-  await showArtwork({ frameSize: startingSize, originalSize: null, imageSize: null, image: null, tracing: null })
+  await showArtwork({ frameSize: startingSize, originalSize: null, imageSize: null, image: null, tracing: null, texts: [] })
   artworkName = 'Untitled'
   hasUnsavedChanges = false
 })
@@ -227,35 +279,42 @@ artworkChooser.addEventListener('change', async () => {
 
 downloadButton.addEventListener('click', () => exportArtwork())
 
-// Saves the tracing as a PNG as big as the frame on screen.
-// background is the color to put behind the ink, or nothing for a clear background.
-// withPhoto also puts the image under the ink, whether or not "Show image" is ticked.
-async function exportImage(background?: string, withPhoto = false) {
+// Saves the artwork as a PNG as big as the frame on screen, the way it looks there:
+// the image only if "Show image" is ticked, and the text layer only if "Show text" is ticked.
+// background is the color for the empty space, or nothing to leave it clear.
+async function exportImage(background?: string) {
   const frameSize = getFrameSize()
   const scale = scaleToFit(getShownContent(), frameSize)
-  const photoToAdd = withPhoto && imageFile && photoSize ? { element: photo, size: photoSize } : undefined
-  const png = await sheetToPng(sheet, frameSize, scale, background, photoToAdd)
+  const photoToAdd = showPhoto.checked && imageFile && photoSize ? { element: photo, size: photoSize } : undefined
+  const textToAdd = showText.checked ? textLayer : undefined
+  const png = await sheetToPng(sheet, frameSize, scale, background, photoToAdd, textToAdd)
   await saveFile(png, `${artworkName}.png`, 'PNG image')
 }
 
 exportWhiteButton.addEventListener('click', () => exportImage('#ffffff'))
-find('export-transparent').addEventListener('click', () => exportImage())
-find('export-with-image').addEventListener('click', () => exportImage('#ffffff', true)) // white where there is no image
+exportTransparentButton.addEventListener('click', () => exportImage())
 
 // Reloading, closing the tab or going to another page while there is unsaved work
 // makes the browser ask "Leave site? Changes you made may not be saved." with Leave and Cancel.
 // The browser writes that message itself; a page can't change it.
+// A shape or text waiting for [x] or [✓] counts too, even though it isn't a step yet.
 window.addEventListener('beforeunload', (event) => {
-  if (hasUnsavedChanges) event.preventDefault()
+  if (hasUnsavedChanges || waiting) event.preventDefault()
 })
 
 showPhoto.addEventListener('change', () => {
   photo.hidden = !showPhoto.checked || !photo.src
 })
 
+showText.addEventListener('change', () => {
+  textLayer.hidden = !showText.checked
+  if (!showText.checked) unselectText() // hidden text can't be selected
+})
+
 // Tracing mode and resizing mode
 
 function setTracing(on: boolean) {
+  unselectText()
   isTracing = on
   if (isTracing && !originalSize) originalSize = getFrameSize()
 
@@ -298,7 +357,7 @@ const isResizing = resizeWithPointer(
 )
 
 function getBrush(): Brush | null {
-  if (tool === 'fill') return null
+  if (tool !== 'brush' && tool !== 'eraser') return null
   // The slider sets the thickness on screen, so it is converted to the sheet's own pixels.
   return { tool, color, thickness: thickness[tool] / getShownScale(sheet) }
 }
@@ -310,6 +369,21 @@ const isDrawing = drawWithPointer(sheet, getBrush, (stroke) => {
 })
 
 showBrushPreview(sheet, find('brush-preview'), getBrush)
+
+// While a shape or text waits for [x] or [✓], a click on the sheet outside its box does nothing.
+// Otherwise a click unselects any selected text first. This runs before the other clicks on the sheet.
+sheet.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (event.button !== 0 || !event.isPrimary) return
+    if (waiting) {
+      event.stopImmediatePropagation() // no drawing, filling or new shape
+      return
+    }
+    unselectText()
+  },
+  { capture: true },
+)
 
 // The sheet only gets clicks in tracing mode, so fill only works there. Each fill is one step.
 sheet.addEventListener('pointerdown', (event) => {
@@ -327,18 +401,276 @@ sheet.addEventListener('pointerdown', (event) => {
   updateButtons()
 })
 
+// Shapes and text that wait for [x] or [✓]
+
+const shapeTools: Tool[] = ['oval', 'rectangle', 'line']
+const getShapeThickness = () => thickness.shape / getShownScale(sheet) // the slider is in screen pixels
+
+// Puts the sheet back as it was before the waiting shape, then draws the shape again where it is now.
+function drawWaitingShape() {
+  if (!waiting || !('shape' in waiting)) return
+  const pen = sheet.getContext('2d')!
+  pen.save()
+  pen.setTransform(1, 0, 0, 1, 0, 0)
+  pen.globalCompositeOperation = 'copy' // replace everything, also the clear parts
+  pen.drawImage(waiting.sheetBefore, 0, 0)
+  pen.restore()
+  drawShape(pen, waiting.shape)
+}
+
+// Pressing and dragging with a shape tool draws a new shape, which then waits for [x] or [✓].
+function startShape(event: PointerEvent, kind: ShapeKind) {
+  const sheetBefore = document.createElement('canvas')
+  sheetBefore.width = sheet.width
+  sheetBefore.height = sheet.height
+  sheetBefore.getContext('2d')!.drawImage(sheet, 0, 0)
+
+  const shape: Shape = {
+    shape: kind,
+    box: { left: 0, top: 0, width: 0, height: 0 },
+    isFlipped: false,
+    color,
+    thickness: getShapeThickness(),
+    sheetSize: { width: sheet.width, height: sheet.height },
+  }
+  waiting = { shape, sheetBefore }
+  updateButtons()
+
+  const smallest = () => ({ width: 1, height: 1 }) // a shape can be squashed down to a thin line
+  const fixBox = (box: Box) => ({ ...box, width: Math.max(1, box.width), height: Math.max(1, box.height) })
+
+  dragOutBox(
+    event,
+    (box, isFlipped) => {
+      shape.box = fixBox(box)
+      shape.isFlipped = isFlipped
+      drawWaitingShape()
+    },
+    (box, isFlipped, hasMoved) => {
+      if (!hasMoved) return cancelWaiting() // a click without dragging makes no shape
+      shape.box = fixBox(box)
+      shape.isFlipped = isFlipped
+      drawWaitingShape()
+      showSelector({
+        box: shape.box,
+        smallest,
+        edgesMove: false,
+        buttons: 'cancel-accept',
+        onChange: (newBox) => {
+          shape.box = newBox
+          drawWaitingShape()
+        },
+        onCancel: cancelWaiting,
+        onAccept: acceptWaiting,
+      })
+    },
+  )
+}
+
+// Clicking with the text tool starts a new piece of text with a box of the default size.
+// Dragging makes the box as big as the drag.
+function startText(event: PointerEvent) {
+  const point = getPoint(event, sheet)
+  const textPiece: TextPiece = { text: '', box: { left: point.x, top: point.y, width: 0, height: 0 }, font, size: fontSize, color }
+  const defaultBox = { ...textPiece.box, width: 10 * fontSize, height: getLineHeight(textPiece) }
+
+  showSelector({ box: defaultBox, smallest: () => ({ width: 0, height: 0 }), edgesMove: true, buttons: 'none' })
+  dragOutBox(
+    event,
+    (box) => setSelectorBox(box),
+    (box, _, hasMoved) => {
+      textPiece.box = hasMoved ? box : defaultBox
+      textPiece.box = growBox(textPiece)
+      editText(textPiece, null)
+    },
+  )
+}
+
+// Opens the typing box for a piece of text. index is its number on the text layer, or null for a new piece.
+function editText(textPiece: TextPiece, index: number | null) {
+  unselectText()
+  waiting = { textPiece, index }
+  textInput.value = textPiece.text
+  textInput.hidden = false
+  styleTextInput()
+  showTextLayer() // without the piece being edited
+  showSelector({
+    box: textPiece.box,
+    smallest: (width) => getSmallestBox(textPiece, width),
+    edgesMove: true,
+    buttons: 'cancel-accept',
+    onChange: (box) => {
+      textPiece.box = box
+      styleTextInput()
+    },
+    onCancel: cancelWaiting,
+    onAccept: acceptWaiting,
+  })
+  textInput.focus()
+  updateButtons()
+}
+
+// The typing box uses the same font, size and color as the text layer, at the size shown on screen.
+function styleTextInput() {
+  if (!waiting || !('textPiece' in waiting)) return
+  const { textPiece } = waiting
+  const scale = getShownScale(sheet)
+  textInput.style.font = getFont({ ...textPiece, size: textPiece.size * scale })
+  textInput.style.lineHeight = `${getLineHeight(textPiece) * scale}px`
+  textInput.style.color = textPiece.color
+}
+
+textInput.addEventListener('input', () => {
+  if (!waiting || !('textPiece' in waiting)) return
+  waiting.textPiece.text = textInput.value
+  waiting.textPiece.box = growBox(waiting.textPiece)
+  setSelectorBox(waiting.textPiece.box)
+})
+
+// Changes the font, size or color of the piece being typed, and makes its box big enough again.
+function changeWaitingText(change: Partial<TextPiece>) {
+  if (!waiting || !('textPiece' in waiting)) return
+  Object.assign(waiting.textPiece, change)
+  waiting.textPiece.box = growBox(waiting.textPiece)
+  setSelectorBox(waiting.textPiece.box)
+  styleTextInput()
+}
+
+// [x]: forgets the waiting shape or text change, as if it never happened.
+function cancelWaiting() {
+  if (!waiting) return
+  if ('shape' in waiting) {
+    const pen = sheet.getContext('2d')!
+    pen.save()
+    pen.setTransform(1, 0, 0, 1, 0, 0)
+    pen.globalCompositeOperation = 'copy'
+    pen.drawImage(waiting.sheetBefore, 0, 0)
+    pen.restore()
+  }
+  finishWaiting()
+}
+
+// [✓]: sets the shape or text in place. That is one step that can be undone.
+function acceptWaiting() {
+  if (!waiting) return
+  if ('shape' in waiting) {
+    addStep({ mark: waiting.shape })
+    hasUnsavedChanges = true
+  } else {
+    const { textPiece, index } = waiting
+    const texts = [...getTexts()]
+    const isEmpty = textPiece.text.trim() === ''
+    if (index === null && !isEmpty) texts.push(textPiece)
+    if (index !== null && !isEmpty) texts[index] = textPiece
+    if (index !== null && isEmpty) texts.splice(index, 1) // all its text was deleted
+
+    if (JSON.stringify(texts) !== JSON.stringify(getTexts())) {
+      addStep({ texts })
+      hasUnsavedChanges = true
+    }
+  }
+  finishWaiting()
+}
+
+function finishWaiting() {
+  waiting = null
+  textInput.hidden = true
+  hideSelector()
+  showTextLayer()
+  updateButtons()
+}
+
+// Selecting a piece of text shows its pencil and bin, and lets it be moved to the tracing layer.
+function selectText(index: number) {
+  selectedText = index
+  const textPiece = getTexts()[index]
+  showSelector({
+    box: textPiece.box,
+    smallest: () => ({ width: 0, height: 0 }),
+    edgesMove: true,
+    buttons: 'edit-delete',
+    onEdit: () => editText(structuredClone(textPiece), index),
+    onDelete: () => {
+      addStep({ texts: getTexts().filter((_, i) => i !== index) })
+      hasUnsavedChanges = true
+      unselectText()
+      showTextLayer()
+    },
+  })
+  // The font and size choosers show the selected text's.
+  fontChooser.value = textPiece.font
+  fontSizeChooser.value = String(textPiece.size)
+  updateButtons()
+}
+
+function unselectText() {
+  if (selectedText === null) return
+  selectedText = null
+  hideSelector()
+  fontChooser.value = font
+  fontSizeChooser.value = String(fontSize)
+  updateButtons()
+}
+
+// Moves the selected text onto the tracing layer, in the same place. It is ink from then on.
+moveTextButton.addEventListener('click', () => {
+  if (selectedText === null) return
+  const textPiece = getTexts()[selectedText]
+  addStep({
+    texts: getTexts().filter((_, i) => i !== selectedText),
+    mark: { textPiece, sheetSize: { width: sheet.width, height: sheet.height } },
+  })
+  hasUnsavedChanges = true
+  unselectText()
+  showEverything()
+})
+
+sheet.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || !event.isPrimary) return
+
+  if (shapeTools.includes(tool)) startShape(event, tool as ShapeKind)
+
+  if (tool === 'text') {
+    const point = getPoint(event, sheet)
+    const index = showText.checked ? findTextAt(getTexts(), point.x, point.y) : -1
+    if (index === -1) startText(event)
+    else selectText(index)
+  }
+})
+
+// With the text tool, the pointer is a normal arrow over a piece of text, because a click selects it.
+sheet.addEventListener('pointermove', (event) => {
+  if (tool !== 'text') return
+  const point = getPoint(event, sheet)
+  const isOverText = showText.checked && findTextAt(getTexts(), point.x, point.y) !== -1
+  sheet.style.cursor = isOverText ? 'default' : ''
+})
+
 // Undo and redo
 
 function updateButtons() {
   undoButton.disabled = !canUndo()
   redoButton.disabled = !canRedo()
   clearButton.disabled = !isTracing || !hasTracing()
-  uploadImageButton.disabled = isTracing || hasTracing() // a new image wouldn't match the tracing
+  uploadImageButton.disabled = isTracing || hasTracing() || getTexts().length > 0 // a new image wouldn't match
+  moveTextButton.disabled = selectedText === null
+  for (const button of [newButton, loadButton, downloadButton, exportImageButton, exportWhiteButton, exportTransparentButton, modeButton]) {
+    button.disabled = false
+  }
+
+  // While a shape or text waits for [x] or [✓], the tools and everything in the menus are greyed out.
+  // Colors, the slider, and the font and size still work, because they change what is waiting.
+  for (const button of Object.values(toolButtons)) (button as HTMLButtonElement).disabled = waiting !== null
+  if (waiting) {
+    const menuButtons = document.querySelectorAll<HTMLButtonElement>('.menu button')
+    for (const button of [...menuButtons, modeButton]) button.disabled = true
+  }
 }
 
 // step is either undo or redo.
 function moveThroughHistory(step: () => void) {
-  if (isDrawing() || isResizing()) return // wait until the current step is finished
+  if (isDrawing() || isResizing() || waiting) return // wait until the current step is finished
+  unselectText()
   step()
   hasUnsavedChanges = true
   showEverything()
@@ -349,6 +681,7 @@ redoButton.addEventListener('click', () => moveThroughHistory(redo))
 
 // Clears all the tracing, but not the image. This is one step that can be undone.
 clearButton.addEventListener('click', () => {
+  unselectText()
   addStep({ clear: true })
   hasUnsavedChanges = true
   showEverything()
@@ -371,6 +704,8 @@ document.addEventListener('keydown', (event) => {
   if (document.querySelector('dialog[open]')) return // a question is being asked
 
   const key = event.key.toLowerCase()
+  // While typing text, Cmd+Z and Cmd+Y undo and redo the typing itself, not the artwork.
+  if (event.target === textInput && (key === 'z' || key === 'y')) return
   let button: HTMLButtonElement
   if (key === 'z' && event.shiftKey) button = redoButton
   else if (key === 'z') button = undoButton
@@ -387,32 +722,85 @@ document.addEventListener('keydown', (event) => {
 
 // Tools and colors
 
-const thickest = { brush: 60, eraser: 120, line: 60 }
+const thickest = { brush: 60, eraser: 120, shape: 60 }
+
+// Which thickness the slider sets for a tool. Fill and text have none.
+function getThicknessName(someTool: Tool) {
+  if (someTool === 'brush' || someTool === 'eraser') return someTool
+  if (shapeTools.includes(someTool)) return 'shape'
+  return null
+}
 
 function chooseTool(newTool: Tool) {
+  unselectText()
   tool = newTool
-  thicknessSlider.disabled = tool === 'fill' // a fill has no thickness
-  if (tool !== 'fill') {
-    thicknessSlider.max = String(thickest[tool])
-    thicknessSlider.value = String(thickness[tool])
+  const name = getThicknessName(tool)
+  thicknessSlider.disabled = !name
+  if (name) {
+    thicknessSlider.max = String(thickest[name])
+    thicknessSlider.value = String(thickness[name])
   }
+  fontChooser.disabled = tool !== 'text'
+  fontSizeChooser.disabled = tool !== 'text'
+  sheet.classList.toggle('text-tool', tool === 'text')
+  sheet.style.cursor = ''
   for (const [name, button] of Object.entries(toolButtons)) button.classList.toggle('selected', name === tool)
 }
 
-toolButtons.brush.addEventListener('click', () => chooseTool('brush'))
-toolButtons.eraser.addEventListener('click', () => chooseTool('eraser'))
-toolButtons.fill.addEventListener('click', () => chooseTool('fill'))
-toolButtons.line.addEventListener('click', () => chooseTool('line'))
+for (const [name, button] of Object.entries(toolButtons)) {
+  button.addEventListener('click', () => chooseTool(name as Tool))
+}
 chooseTool('brush')
 
 thicknessSlider.addEventListener('input', () => {
-  if (tool !== 'fill') thickness[tool] = Number(thicknessSlider.value)
+  const name = getThicknessName(tool)
+  if (name) thickness[name] = Number(thicknessSlider.value)
+
+  // A waiting shape changes along with the slider.
+  if (waiting && 'shape' in waiting) {
+    waiting.shape.thickness = getShapeThickness()
+    drawWaitingShape()
+  }
 })
 
-// button is the circle to mark as selected.
+// The text tool's font and size
+// Each font's name is written in that font.
+for (const name of fonts) {
+  const option = new Option(name, name)
+  option.style.fontFamily = `"${name}"`
+  fontChooser.add(option)
+}
+for (const size of fontSizes) fontSizeChooser.add(new Option(String(size), String(size)))
+fontChooser.value = font
+fontSizeChooser.value = String(fontSize)
+
+fontChooser.addEventListener('change', () => {
+  if (selectedText !== null) return // only shows the selected text's font. The pencil is needed to change it
+  font = fontChooser.value
+  changeWaitingText({ font })
+  textInput.focus()
+})
+
+fontSizeChooser.addEventListener('change', () => {
+  if (selectedText !== null) return
+  fontSize = Number(fontSizeChooser.value)
+  changeWaitingText({ size: fontSize })
+  textInput.focus()
+})
+
+// button is the circle to mark as selected. A waiting shape or text changes to the new color too.
 function chooseColor(newColor: string, button: HTMLElement) {
   color = newColor
   for (const other of find('colors').children) other.classList.toggle('selected', other === button)
+
+  if (waiting && 'shape' in waiting) {
+    waiting.shape.color = color
+    drawWaitingShape()
+  }
+  if (waiting && 'textPiece' in waiting) {
+    changeWaitingText({ color })
+    textInput.focus() // keep typing
+  }
 }
 
 const colorButtons = colors.map(({ name, value }) => {
@@ -442,6 +830,8 @@ customColor.addEventListener('input', () => {
 customColor.addEventListener('click', () => {
   if (hasCustomColor) chooseColor(customColor.value, customColor)
 })
+
+setUpSelector(sheet)
 
 // The app starts with a clear sheet, in resizing mode.
 

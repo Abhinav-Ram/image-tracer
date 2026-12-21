@@ -3,23 +3,22 @@
 
 import { scaleToFit, type Size } from './sheet.ts'
 
-// Shows the given file in the photo element. Fails if the file can't be read as an image.
-// If it fails, the old photo stays as it was.
-export async function openPhoto(file: Blob, photo: HTMLImageElement) {
-  const newPhoto = new Image()
-  newPhoto.src = URL.createObjectURL(file) // the file stays on this device
-  await newPhoto.decode()
-
-  URL.revokeObjectURL(photo.src) // let go of the previous photo
-  photo.src = newPhoto.src
-  await photo.decode()
+// An uploaded image.
+export type Picture = {
+  file: Blob // the image as it was uploaded, so it can go into a .trace file
+  element: HTMLImageElement // the opened image
+  // Its size on the sheet. null means it is fitted to the original sheet,
+  // or to the frame for as long as tracing hasn't started.
+  size: Size | null
 }
 
-// Takes the photo away, leaving the sheet with nothing under it.
-export function closePhoto(photo: HTMLImageElement) {
-  URL.revokeObjectURL(photo.src)
-  photo.removeAttribute('src')
-  photo.hidden = true
+// Opens a file as an image. Fails if it can't be read as one.
+export async function openPhoto(file: Blob) {
+  const element = new Image()
+  // The file stays on this device. Its address is never taken back, because undo may need the image again.
+  element.src = URL.createObjectURL(file)
+  await element.decode()
+  return element
 }
 
 export function getRealSize(photo: HTMLImageElement): Size {

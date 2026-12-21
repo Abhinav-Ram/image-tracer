@@ -1,6 +1,6 @@
 // Undo and redo.
 // The app remembers every step: a mark (stroke, fill or shape), clearing the sheet, a new view after resizing,
-// or a change to the text layer.
+// a change to the text layer, or a new image.
 // To undo, it forgets the last step and shows the artwork again with the steps that are left.
 //
 // A reopened artwork's tracing is the starting layer. Like in Paint, undo can't go back past it.
@@ -9,6 +9,7 @@
 // tracing is one text step that also has a mark.
 
 import type { Mark } from './brush.ts'
+import type { Picture } from './photo.ts'
 import type { Size } from './sheet.ts'
 import type { TextMark, TextPiece } from './text.ts'
 
@@ -16,19 +17,27 @@ import type { TextMark, TextPiece } from './text.ts'
 // contentSize is null if tracing hadn't started yet.
 export type View = { frameSize: Size; contentSize: Size | null }
 
-type Step = { mark: Mark } | { clear: true } | { view: View } | { texts: TextPiece[]; mark?: TextMark }
+// An image step also has a view when the sheet was enlarged to match the image.
+type Step =
+  | { mark: Mark }
+  | { clear: true }
+  | { view: View }
+  | { texts: TextPiece[]; mark?: TextMark }
+  | { image: Picture; view?: View }
 
 let startingLayer: ImageBitmap | null = null // what was on the sheet before any of these steps
 let startingView: View = { frameSize: { width: 0, height: 0 }, contentSize: null }
 let startingTexts: TextPiece[] = []
+let startingImage: Picture | null = null
 const steps: Step[] = [] // oldest first
 const undoneSteps: Step[] = [] // what redo can bring back
 
-// Forgets everything and starts again from the given layer (or from a clear sheet), view and text.
-export function startOver(layer: ImageBitmap | null, view: View, texts: TextPiece[] = []) {
+// Forgets everything and starts again from the given layer (or from a clear sheet), view, text and image.
+export function startOver(layer: ImageBitmap | null, view: View, texts: TextPiece[] = [], image: Picture | null = null) {
   startingLayer = layer
   startingView = view
   startingTexts = texts
+  startingImage = image
   steps.length = 0
   undoneSteps.length = 0
 }
@@ -72,8 +81,20 @@ export function getTexts() {
 
 // The view after the last resize.
 export function getView() {
-  const views = steps.flatMap((step) => ('view' in step ? [step.view] : []))
+  const views = steps.flatMap((step) => ('view' in step && step.view ? [step.view] : []))
   return views[views.length - 1] ?? startingView
+}
+
+// The image in the image layer, or null when it is empty.
+export function getImage() {
+  const images = steps.flatMap((step) => ('image' in step ? [step.image] : []))
+  return images[images.length - 1] ?? startingImage
+}
+
+// True when anything was ever traced or typed here, even if it was cleared or deleted since.
+export function hasDrawn() {
+  const isDrawing = (step: Step) => 'mark' in step || 'clear' in step || 'texts' in step
+  return startingLayer !== null || startingTexts.length > 0 || steps.some(isDrawing)
 }
 
 export function canUndo() {

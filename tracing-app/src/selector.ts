@@ -40,6 +40,13 @@ let selector: HTMLElement
 let options: SelectorOptions | null = null // null means the selector is hidden
 let cornerDots: HTMLElement[] = [] // one for each corner of a polygon
 
+// A polygon with more corners than this only shows the dots near the pointer, so they don't hide its outline.
+const manyCorners = 20
+const nearPointer = 30 // in screen pixels
+const tooTight = 12 // dots closer together than this would overlap
+let pointer: Point | null = null // where the pointer is in the window, or null when it isn't over the frame
+let draggedCorner: number | null = null // its dot stays visible until it is let go
+
 export function setUpSelector(theSheet: HTMLCanvasElement) {
   sheet = theSheet
   selector = document.getElementById('selector')!
@@ -51,6 +58,19 @@ export function setUpSelector(theSheet: HTMLCanvasElement) {
   press('accept', 'onAccept')
   press('edit-text', 'onEdit')
   press('delete-text', 'onDelete')
+
+  // Follow the pointer over the whole frame, to know which corner dots are near it.
+  const frame = selector.parentElement!
+  const followPointer = (event: PointerEvent) => {
+    pointer = { x: event.clientX, y: event.clientY }
+    showCornerDots()
+  }
+  frame.addEventListener('pointermove', followPointer)
+  frame.addEventListener('pointerdown', followPointer) // on a touch screen, a tap shows the dots there
+  frame.addEventListener('pointerleave', () => {
+    pointer = null
+    showCornerDots()
+  })
 
   // Every part that can be dragged says in data-drag which sides it moves: "move", or for example "top left".
   for (const part of selector.querySelectorAll<HTMLElement>('[data-drag]')) {
@@ -104,6 +124,37 @@ function makeCornerDots(count: number) {
   }
 }
 
+// Shows all the corner dots, or only the ones near the pointer when there are many.
+// Where even those are too tight, only the closest one shows.
+function showCornerDots() {
+  const corners = options?.corners
+  if (!options || !corners) return
+  if (corners.length <= manyCorners) {
+    for (const dot of cornerDots) dot.hidden = false
+    return
+  }
+
+  const scale = getShownScale(sheet)
+  const { box } = options
+  const place = selector.getBoundingClientRect()
+  const distances = corners.map((corner) => {
+    if (!pointer) return Infinity
+    const x = place.left + (corner.x - box.left) * scale
+    const y = place.top + (corner.y - box.top) * scale
+    return Math.hypot(x - pointer.x, y - pointer.y)
+  })
+  const closest = distances.indexOf(Math.min(...distances))
+  const isTight = corners.some((corner, i) => {
+    const gap = Math.hypot(corner.x - corners[closest].x, corner.y - corners[closest].y) * scale
+    return i !== closest && gap < tooTight
+  })
+
+  cornerDots.forEach((dot, i) => {
+    const isNear = distances[i] <= nearPointer && (!isTight || i === closest)
+    dot.hidden = draggedCorner === null ? !isNear : i !== draggedCorner
+  })
+}
+
 // Puts the box element over the right place on the sheet.
 export function placeSelector() {
   if (!options) return
@@ -124,6 +175,7 @@ export function placeSelector() {
     cornerDots[i].style.left = `${(corner.x - box.left) * scale}px`
     cornerDots[i].style.top = `${(corner.y - box.top) * scale}px`
   })
+  showCornerDots()
 
   // The buttons go under the box, or above it when the frame ends too soon.
   const frameHeight = selector.parentElement!.clientHeight
@@ -174,6 +226,7 @@ function startDraggingCorner(event: PointerEvent, index: number) {
   const dot = event.currentTarget as HTMLElement
   dot.setPointerCapture(event.pointerId)
 
+  draggedCorner = index
   const startCorner = options.corners[index]
   const startX = event.clientX
   const startY = event.clientY
@@ -186,6 +239,8 @@ function startDraggingCorner(event: PointerEvent, index: number) {
   }
 
   function onEnd() {
+    draggedCorner = null
+    showCornerDots()
     dot.removeEventListener('pointermove', onMove)
     dot.removeEventListener('pointerup', onEnd)
     dot.removeEventListener('pointercancel', onEnd)

@@ -10,17 +10,19 @@ import {
   addStep,
   canRedo,
   canUndo,
+  getImage,
   getView,
   getStartingLayer,
   getMarks,
   getTexts,
+  hasDrawn,
   hasTracing,
   redo,
   startOver,
   undo,
 } from './history.ts'
 import { setUpMenus } from './menus.ts'
-import { askToEnlargeSheet, closePhoto, fitPhoto, getRealSize, isBiggerThanSheet, openPhoto } from './photo.ts'
+import { askToEnlargeSheet, fitPhoto, getRealSize, isBiggerThanSheet, openPhoto, type Picture } from './photo.ts'
 import { resizeWithPointer } from './resize.ts'
 import {
   drawPiece,
@@ -63,6 +65,7 @@ const transparentSelect = find<HTMLInputElement>('transparent-select')
 const fontChooser = find<HTMLSelectElement>('font')
 const fontSizeChooser = find<HTMLSelectElement>('font-size')
 const uploadImageButton = find<HTMLButtonElement>('upload-image')
+const updateImageButton = find<HTMLButtonElement>('update-image')
 const imageChooser = find<HTMLInputElement>('image-chooser')
 const artworkChooser = find<HTMLInputElement>('artwork-chooser')
 const tracingModeButton = find<HTMLButtonElement>('tracing-mode')
@@ -105,8 +108,6 @@ let fontSize = 24
 let cornerCount = 5 // how many corners a new polygon gets
 let isTracing = false // false means resizing mode
 let originalSize: Size | null = null // the sheet's size when tracing first started. Everything is scaled from it
-let photoSize: Size | null = null // the image's size on the original sheet
-let imageFile: Blob | null = null // the uploaded image, kept as it was so it can go into a .trace file
 let artworkName = 'Untitled' // used to fill in the name when saving
 let hasUnsavedChanges = false
 
@@ -144,15 +145,42 @@ const getFrameSize = () => getView().frameSize
 // so the picture never jumps in the middle of tracing. Before tracing, it is just the frame itself.
 const getShownContent = () => getView().contentSize ?? originalSize ?? getFrameSize()
 
-// What has to fit in the frame at the next resize: the original sheet, the ink there is now, and the text.
+// What has to fit in the frame at the next resize: the original sheet, the ink there is now, the image and the text.
 function measureContent() {
-  if (!originalSize) return null
-  let { width, height } = getContentSize(originalSize, sheet)
+  return originalSize && addImageAndTexts(getContentSize(originalSize, sheet))
+}
+
+// Makes a size big enough for the image and the text too. An image uploaded later can be bigger than the original sheet.
+function addImageAndTexts(size: Size): Size {
+  let { width, height } = getPhotoSize() ?? size
   for (const { box } of getTexts()) {
-    width = Math.max(width, Math.ceil(2 * Math.max(-box.left, box.left + box.width)))
-    height = Math.max(height, Math.ceil(2 * Math.max(-box.top, box.top + box.height)))
+    width = Math.max(width, 2 * Math.max(-box.left, box.left + box.width))
+    height = Math.max(height, 2 * Math.max(-box.top, box.top + box.height))
   }
-  return { width, height }
+  // Adds whole pixels on both sides, so everything stays exactly in the center.
+  const grow = (side: number, needed: number) => side + 2 * Math.max(0, Math.ceil((needed - side) / 2 - 0.001))
+  return { width: grow(size.width, width), height: grow(size.height, height) }
+}
+
+// The image's size on the sheet. Until tracing starts, the image is fitted to the frame again every time.
+function getPhotoSize(frameSize = getFrameSize()) {
+  const image = getImage()
+  return image && (image.size ?? fitPhoto(image.element, originalSize ?? frameSize))
+}
+
+// The image for an exported or copied picture, if it is shown.
+function getPhotoToAdd() {
+  const image = getImage()
+  const size = getPhotoSize()
+  return showPhoto.checked && image && size ? { element: image.element, size } : undefined
+}
+
+// Shows the image that the history says is there now, unless "Show image" is unticked.
+function showImage() {
+  const image = getImage()
+  if (!image) photo.removeAttribute('src')
+  else if (photo.src !== image.element.src) photo.src = image.element.src
+  photo.hidden = !image || !showPhoto.checked
 }
 
 // Gives the frame a size, and puts the image and the sheet in its center, scaled together to fit.
@@ -174,8 +202,7 @@ function placeInFrame(frameSize: Size, content: Size) {
   placeSelector()
   styleTextInput()
 
-  // Until tracing starts, the image is fitted to the frame again every time.
-  if (!originalSize) photoSize = imageFile && fitPhoto(photo, frameSize)
+  const photoSize = getPhotoSize(frameSize)
   if (photoSize) {
     const photoPlace = getPhotoPlace(photoSize, place, scale)
     photo.style.left = `${photoPlace.left}px`
@@ -192,6 +219,7 @@ function showEverything() {
   const frameSize = getFrameSize()
   const content = getShownContent()
   redrawSheet(sheet, getSheetSize(content, frameSize), getStartingLayer(), getMarks())
+  showImage()
   placeInFrame(frameSize, content)
   showTextLayer()
   updateButtons()
@@ -211,19 +239,24 @@ setUpMenus()
 async function showArtwork(artwork: Artwork) {
   unselectText()
   const tracing = artwork.tracing && (await createImageBitmap(artwork.tracing))
-  if (artwork.image) await openPhoto(artwork.image, photo)
-  else closePhoto(photo)
-  imageFile = artwork.image
+  const element = artwork.image && (await openPhoto(artwork.image))
   showPhoto.checked = true
-  photo.hidden = !imageFile
-
   originalSize = artwork.originalSize
-  photoSize = artwork.imageSize
-  if (artwork.isOldVersion && imageFile) photoSize = fitPhoto(photo, artwork.frameSize, true)
+
+  let image: Picture | null = null
+  if (artwork.image && element) {
+    let size = originalSize && artwork.imageSize // before tracing starts, the image has no fixed size yet
+    if (artwork.isOldVersion) size = fitPhoto(element, artwork.frameSize, true)
+    image = { file: artwork.image, element, size }
+  }
 
   // The saved tracing is as big as the content was, so it is shown the same way again.
-  const contentSize = tracing && { width: tracing.width, height: tracing.height }
-  startOver(tracing, { frameSize: artwork.frameSize, contentSize }, artwork.texts)
+  const { frameSize, texts } = artwork
+  startOver(tracing, { frameSize, contentSize: tracing && { width: tracing.width, height: tracing.height } }, texts, image)
+  if (!tracing && originalSize) {
+    // Without a tracing, the content is the original sheet, the image and the text.
+    startOver(null, { frameSize, contentSize: addImageAndTexts(originalSize) }, texts, image)
+  }
   setTracing(false)
   showEverything()
 }
@@ -248,8 +281,8 @@ async function exportArtwork() {
   const file = await artworkToFile({
     frameSize: getFrameSize(),
     originalSize,
-    imageSize: photoSize,
-    image: imageFile,
+    imageSize: getPhotoSize(),
+    image: getImage()?.file ?? null,
     tracing,
     texts: getTexts(),
   })
@@ -270,34 +303,44 @@ newButton.addEventListener('click', async () => {
   hasUnsavedChanges = false
 })
 
+// Upload puts an image in an empty image layer, and Update replaces the one that is there. Each is one step.
 uploadImageButton.addEventListener('click', () => imageChooser.click())
+updateImageButton.addEventListener('click', () => imageChooser.click())
 
 imageChooser.addEventListener('change', async () => {
   const file = imageChooser.files?.[0]
   if (!file) return
   imageChooser.value = '' // so the same file can be chosen again
 
+  let element: HTMLImageElement
   try {
-    await openPhoto(file, photo)
+    element = await openPhoto(file)
   } catch {
     alert('Sorry, this file could not be opened as an image.')
     return
   }
 
-  imageFile = file
+  const frameSize = getFrameSize()
+  if (!getImage() && !hasDrawn()) {
+    // Nothing is here yet, so this is a fresh start, and the sheet may be enlarged to match the image.
+    const enlarge = isBiggerThanSheet(element, frameSize) && (await askToEnlargeSheet(find('size-question')))
+    originalSize = null
+    const view = { frameSize: enlarge ? getRealSize(element) : frameSize, contentSize: null }
+    addStep({ image: { file, element, size: null }, view })
+  } else {
+    // The frame stays as it is, and an image that is too big shrinks to fit in it.
+    let size: Size | null = null
+    if (originalSize) {
+      const scale = getShownScale(sheet)
+      const { width, height } = fitPhoto(element, frameSize) // in screen pixels
+      size = { width: width / scale, height: height / scale }
+    }
+    addStep({ image: { file, element, size } })
+  }
+
   hasUnsavedChanges = true
   showPhoto.checked = true
-  photo.hidden = false
-
-  // There is no tracing yet, so a new image is a fresh start.
-  originalSize = null
-  startOver(null, { frameSize: getFrameSize(), contentSize: null })
   showEverything()
-
-  if (isBiggerThanSheet(photo, getFrameSize()) && (await askToEnlargeSheet(find('size-question')))) {
-    startOver(null, { frameSize: getRealSize(photo), contentSize: null })
-    showEverything()
-  }
 })
 
 // The file is chosen first and the "save first?" question comes after,
@@ -330,9 +373,8 @@ downloadButton.addEventListener('click', () => exportArtwork())
 async function exportImage(background?: string) {
   const frameSize = getFrameSize()
   const scale = scaleToFit(getShownContent(), frameSize)
-  const photoToAdd = showPhoto.checked && imageFile && photoSize ? { element: photo, size: photoSize } : undefined
   const textToAdd = showText.checked ? textLayer : undefined
-  const png = await sheetToPng(sheet, frameSize, scale, background, photoToAdd, textToAdd)
+  const png = await sheetToPng(sheet, frameSize, scale, background, getPhotoToAdd(), textToAdd)
   await saveFile(png, `${artworkName}.png`, 'PNG image')
 }
 
@@ -347,9 +389,7 @@ window.addEventListener('beforeunload', (event) => {
   if (hasUnsavedChanges || waiting) event.preventDefault()
 })
 
-showPhoto.addEventListener('change', () => {
-  photo.hidden = !showPhoto.checked || !photo.src
-})
+showPhoto.addEventListener('change', showImage)
 
 showText.addEventListener('change', () => {
   textLayer.hidden = !showText.checked
@@ -362,7 +402,7 @@ function setTracing(on: boolean) {
   unselectText()
   dropSelection()
   isTracing = on
-  if (isTracing && !originalSize) originalSize = getFrameSize()
+  if (isTracing && !originalSize) originalSize = getShownContent()
 
   tracingModeButton.classList.toggle('selected', isTracing)
   resizingModeButton.classList.toggle('selected', !isTracing)
@@ -385,7 +425,7 @@ function resizeFrame(frameSize: Size, contentSize: Size | null) {
   const sameContent = !contentSize || isSameSize(contentSize, getShownContent())
   if (!isSameSize(frameSize, getFrameSize()) || !sameContent) {
     addStep({ view: { frameSize, contentSize } })
-    if (imageFile || hasTracing()) hasUnsavedChanges = true // an empty sheet has nothing to save
+    if (getImage() || hasTracing()) hasUnsavedChanges = true // an empty sheet has nothing to save
   }
   showEverything() // even when nothing changed, because a drag may have ended where it began
 }
@@ -882,11 +922,10 @@ function deleteSelection() {
 // The empty places are white, or clear if "Transparent select" is ticked.
 function copySelection() {
   if (!selection) return
-  const photoToAdd = showPhoto.checked && imageFile && photoSize ? { element: photo, size: photoSize } : undefined
   const textToAdd = showText.checked ? textLayer : undefined
   const background = transparentSelect.checked ? undefined : '#ffffff'
   const shape = { box: selection.box, outline: selection.outline }
-  const png = selectionToPng(shape, getShownScale(sheet), sheet, background, photoToAdd, textToAdd)
+  const png = selectionToPng(shape, getShownScale(sheet), sheet, background, getPhotoToAdd(), textToAdd)
   // The picture is handed over while it is still being made, because the browser only allows
   // copying straight after a key press.
   navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).catch(() => {
@@ -980,7 +1019,8 @@ function updateButtons() {
   undoButton.disabled = !canUndo()
   redoButton.disabled = !canRedo()
   clearButton.disabled = !isTracing || !hasTracing()
-  uploadImageButton.disabled = isTracing || hasTracing() || getTexts().length > 0 // a new image wouldn't match
+  uploadImageButton.disabled = isTracing || getImage() !== null
+  updateImageButton.disabled = isTracing || getImage() === null
   moveTextButton.disabled = selectedText === null
   for (const button of [newButton, loadButton, downloadButton, exportImageButton, exportWhiteButton, exportTransparentButton, tracingModeButton, resizingModeButton]) {
     button.disabled = false

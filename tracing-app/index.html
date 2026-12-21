@@ -13,8 +13,11 @@
           <button aria-expanded="false">File</button>
           <div class="menu" hidden>
             <button id="new-artwork">New artwork<span class="shortcut" data-mac="⇧⌘O" data-windows="Ctrl+Shift+O"></span></button>
-            <button id="upload-image">Upload image</button>
             <button id="load-artwork">Load existing artwork<span class="shortcut" data-mac="⌘O" data-windows="Ctrl+O"></span></button>
+            <hr />
+            <!-- Only in resizing mode. Upload works while there is no image, Update while there is one. -->
+            <button id="upload-image">Upload image</button>
+            <button id="update-image" disabled>Update image</button>
             <hr />
             <button id="download-trace">Download as .trace<span class="shortcut" data-mac="⌘S" data-windows="Ctrl+S"></span></button>
             <!-- Pointing at "Export as image" opens a side menu with the backgrounds. -->

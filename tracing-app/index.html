@@ -105,7 +105,8 @@
             </button>
           </div>
 
-          <div class="tools">
+          <!-- Three columns: the select tools sit right of the rectangle and the polygon -->
+          <div class="tools three-columns">
             <button id="oval" title="Oval" aria-label="Oval">
               <svg viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="8" stroke-width="2" />
@@ -116,6 +117,11 @@
                 <rect x="4" y="4" width="16" height="16" stroke-width="2" />
               </svg>
             </button>
+            <button id="rectangle-select" title="Rectangle select" aria-label="Rectangle select">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="5" width="18" height="14" stroke-width="1.5" stroke-dasharray="3 2" stroke-linecap="butt" />
+              </svg>
+            </button>
             <button id="line" title="Line" aria-label="Line">
               <svg viewBox="0 0 24 24">
                 <path d="m4 4 16 16" stroke-width="2" />
@@ -124,6 +130,11 @@
             <button id="polygon" title="Polygon" aria-label="Polygon">
               <svg viewBox="0 0 24 24">
                 <path d="M3 10 9 3l5 5 7-2-3 15H6l3-7z" stroke-width="2" stroke-linejoin="miter" />
+              </svg>
+            </button>
+            <button id="free-select" title="Free-form select" aria-label="Free-form select">
+              <svg viewBox="0 0 24 24">
+                <path d="M6 5c4-3 12-2 14 3s-3 6-6 7-2 6-7 5-5-6-3-9 0-4 2-6z" stroke-width="1.5" stroke-dasharray="3 2" stroke-linecap="butt" />
               </svg>
             </button>
           </div>
@@ -137,6 +148,8 @@
         <div class="checkboxes">
           <label><input id="show-photo" type="checkbox" checked /> Show image</label>
           <label><input id="show-text" type="checkbox" checked /> Show text</label>
+          <!-- Copying a selection leaves the empty places clear when ticked, white when not -->
+          <label><input id="transparent-select" type="checkbox" /> Transparent select</label>
         </div>
       </div>
     </header>
@@ -147,6 +160,8 @@
         <img id="photo" class="photo" alt="" hidden />
         <canvas id="sheet" class="sheet"></canvas>
         <canvas id="text-layer" class="text-layer"></canvas>
+        <!-- The outline of a free-form selection while it is being drawn -->
+        <svg id="lasso" class="lasso" preserveAspectRatio="none" style="display: none"><polyline /></svg>
         <div id="brush-preview" class="brush-preview" hidden></div>
 
         <!-- The box around a shape or text that isn't set in place yet. selector.ts places it. -->

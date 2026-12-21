@@ -22,7 +22,10 @@ export type SelectorOptions = {
   // 'edit-delete': a pencil and a bin at the bottom right, and the box stays where it is.
   // 'none': only the outline, while a new box is being dragged out.
   buttons: 'cancel-accept' | 'edit-delete' | 'none'
-  onChange?: (box: Box) => void
+  // Whether the box can be moved and resized. A selected part of the tracing can, with no buttons at all.
+  canChange: boolean
+  onChange?: (box: Box) => void // while dragging
+  onChangeEnd?: (box: Box) => void // when a drag that changed the box is let go
   // Only for a polygon: its corners on the sheet, and what to do when one is pulled to a new point.
   corners?: Point[]
   onCornerDrag?: (index: number, point: Point) => void
@@ -60,6 +63,7 @@ export function showSelector(newOptions: SelectorOptions) {
   selector.hidden = false
   selector.dataset.buttons = options.buttons
   selector.classList.toggle('edges-move', options.edgesMove)
+  selector.classList.toggle('can-change', options.canChange)
   placeSelector()
 }
 
@@ -127,7 +131,7 @@ export function placeSelector() {
 }
 
 function startDragging(event: PointerEvent, sides: string[]) {
-  if (!options || options.buttons !== 'cancel-accept') return
+  if (!options?.canChange) return
   if (event.button !== 0 || !event.isPrimary) return
   event.preventDefault() // don't select text or move the typing cursor
   const part = event.currentTarget as HTMLElement
@@ -137,6 +141,7 @@ function startDragging(event: PointerEvent, sides: string[]) {
   const startBox = options.box
   const startX = event.clientX
   const startY = event.clientY
+  let hasChanged = false
 
   function onMove(moveEvent: PointerEvent) {
     if (!options || !moveEvent.isPrimary) return
@@ -144,11 +149,13 @@ function startDragging(event: PointerEvent, sides: string[]) {
     const dx = (moveEvent.clientX - startX) / scale
     const dy = (moveEvent.clientY - startY) / scale
     options.box = changeBox(startBox, sides, dx, dy, options.smallest)
+    hasChanged = true
     placeSelector()
     options.onChange?.(options.box)
   }
 
   function onEnd() {
+    if (hasChanged && options) options.onChangeEnd?.(options.box)
     part.removeEventListener('pointermove', onMove)
     part.removeEventListener('pointerup', onEnd)
     part.removeEventListener('pointercancel', onEnd)
@@ -161,7 +168,7 @@ function startDragging(event: PointerEvent, sides: string[]) {
 
 // Pulls one corner of a polygon. The polygon's own code then fits the box around the corners again.
 function startDraggingCorner(event: PointerEvent, index: number) {
-  if (!options?.corners || options.buttons !== 'cancel-accept') return
+  if (!options?.corners || !options.canChange) return
   if (event.button !== 0 || !event.isPrimary) return
   event.preventDefault()
   const dot = event.currentTarget as HTMLElement

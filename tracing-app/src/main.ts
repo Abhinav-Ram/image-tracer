@@ -23,6 +23,16 @@ import { setUpMenus } from './menus.ts'
 import { askToEnlargeSheet, closePhoto, fitPhoto, getRealSize, isBiggerThanSheet, openPhoto } from './photo.ts'
 import { resizeWithPointer } from './resize.ts'
 import {
+  drawPiece,
+  liftInk,
+  makeFreeFormSelection,
+  selectionToPng,
+  snapBox,
+  wipeInk,
+  type FloatMark,
+  type Selection,
+} from './select.ts'
+import {
   dragOutBox,
   hideSelector,
   placeSelector,
@@ -48,6 +58,8 @@ const showPhoto = find<HTMLInputElement>('show-photo')
 const showText = find<HTMLInputElement>('show-text')
 const textLayer = find<HTMLCanvasElement>('text-layer')
 const textInput = find<HTMLTextAreaElement>('text-input')
+const lasso = find('lasso') as unknown as SVGSVGElement
+const transparentSelect = find<HTMLInputElement>('transparent-select')
 const fontChooser = find<HTMLSelectElement>('font')
 const fontSizeChooser = find<HTMLSelectElement>('font-size')
 const uploadImageButton = find<HTMLButtonElement>('upload-image')
@@ -65,6 +77,8 @@ const toolButtons = {
   rectangle: find('rectangle'),
   line: find('line'),
   polygon: find('polygon'),
+  'rectangle-select': find('rectangle-select'),
+  'free-select': find('free-select'),
 }
 const thicknessSlider = find<HTMLInputElement>('thickness')
 const cornerCountChooser = find<HTMLInputElement>('corner-count')
@@ -81,7 +95,7 @@ const moveTextButton = find<HTMLButtonElement>('move-text')
 
 // What the app needs to remember
 
-type Tool = Brush['tool'] | 'fill' | 'text' | ShapeKind
+type Tool = Brush['tool'] | 'fill' | 'text' | ShapeKind | 'rectangle-select' | 'free-select'
 
 let tool: Tool = 'brush'
 let color = colors[0].value
@@ -105,6 +119,20 @@ let waiting:
   | null = null
 
 let selectedText: number | null = null // the number of the selected piece of text, if one is selected
+// The selected part of the tracing, if there is one. It floats above the tracing until it is let go:
+// float is its number in the steps (see FloatMark), lifted is where it was lifted from (null for a pasted picture),
+// piece is the floating ink or picture, box is where it is now, and sheetUnder is the sheet without it.
+type Floating = {
+  float: number
+  lifted: Selection | null
+  picture: ImageBitmap | null
+  piece: CanvasImageSource
+  box: Box
+  outline?: Point[]
+  sheetUnder: HTMLCanvasElement
+}
+let selection: Floating | null = null
+let nextFloat = 1
 
 // Showing the frame, the image and the tracing
 
@@ -139,6 +167,10 @@ function placeInFrame(frameSize: Size, content: Size) {
   sheet.style.width = `${place.width}px`
   sheet.style.height = `${place.height}px`
   textLayer.style.cssText = sheet.style.cssText // the text layer always lies exactly on the sheet
+  lasso.style.left = sheet.style.left // and so does the free-form outline
+  lasso.style.top = sheet.style.top
+  lasso.style.width = sheet.style.width
+  lasso.style.height = sheet.style.height
   placeSelector()
   styleTextInput()
 
@@ -328,6 +360,7 @@ showText.addEventListener('change', () => {
 
 function setTracing(on: boolean) {
   unselectText()
+  dropSelection()
   isTracing = on
   if (isTracing && !originalSize) originalSize = getFrameSize()
 
@@ -400,6 +433,7 @@ sheet.addEventListener(
       return
     }
     unselectText()
+    dropSelection() // clicking outside the selection lets go of it
   },
   { capture: true },
 )
@@ -491,6 +525,7 @@ function startShape(event: PointerEvent, kind: ShapeKind) {
         smallest,
         edgesMove: false,
         buttons: 'cancel-accept',
+        canChange: true,
         onChange: (newBox) => {
           shape.box = newBox
           if (shape.corners) setSelectorCorners(getCornerPoints(shape)) // the corners stretch with the box
@@ -512,7 +547,7 @@ function startText(event: PointerEvent) {
   const textPiece: TextPiece = { text: '', box: { left: point.x, top: point.y, width: 0, height: 0 }, font, size: fontSize, color }
   const defaultBox = { ...textPiece.box, width: 10 * fontSize, height: getLineHeight(textPiece) }
 
-  showSelector({ box: defaultBox, smallest: () => ({ width: 0, height: 0 }), edgesMove: true, buttons: 'none' })
+  showSelector({ box: defaultBox, smallest: () => ({ width: 0, height: 0 }), edgesMove: true, buttons: 'none', canChange: false })
   dragOutBox(
     event,
     (box) => setSelectorBox(box),
@@ -537,6 +572,7 @@ function editText(textPiece: TextPiece, index: number | null) {
     smallest: (width) => getSmallestBox(textPiece, width),
     edgesMove: true,
     buttons: 'cancel-accept',
+    canChange: true,
     onChange: (box) => {
       textPiece.box = box
       styleTextInput()
@@ -627,6 +663,7 @@ function selectText(index: number) {
     smallest: () => ({ width: 0, height: 0 }),
     edgesMove: true,
     buttons: 'edit-delete',
+    canChange: false,
     onEdit: () => editText(structuredClone(textPiece), index),
     onDelete: () => {
       addStep({ texts: getTexts().filter((_, i) => i !== index) })
@@ -667,6 +704,8 @@ sheet.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || !event.isPrimary) return
 
   if (shapeTools.includes(tool)) startShape(event, tool as ShapeKind)
+  if (tool === 'rectangle-select') startRectangleSelect(event)
+  if (tool === 'free-select') startFreeFormSelect(event)
 
   if (tool === 'text') {
     const point = getPoint(event, sheet)
@@ -683,6 +722,257 @@ sheet.addEventListener('pointermove', (event) => {
   const isOverText = showText.checked && findTextAt(getTexts(), point.x, point.y) !== -1
   sheet.style.cursor = isOverText ? 'default' : ''
 })
+
+// Selecting part of the tracing
+// A selection is not a step. Each drag, each resize, each delete and each paste is one.
+// While something is selected it floats, so dragging it never picks up the ink it passes over.
+
+const getSheetSizeNow = (): Size => ({ width: sheet.width, height: sheet.height })
+
+function copyOfSheet() {
+  const copy = document.createElement('canvas')
+  copy.width = sheet.width
+  copy.height = sheet.height
+  copy.getContext('2d')!.drawImage(sheet, 0, 0)
+  return copy
+}
+
+function putSheetBack(copy: HTMLCanvasElement) {
+  const pen = sheet.getContext('2d')!
+  pen.save()
+  pen.setTransform(1, 0, 0, 1, 0, 0)
+  pen.globalCompositeOperation = 'copy' // replace everything, also the clear parts
+  pen.drawImage(copy, 0, 0)
+  pen.restore()
+}
+
+// Shows the sheet with the floating piece in the given box, or without it when box is null.
+function showFloating(box: Box | null) {
+  if (!selection) return
+  putSheetBack(selection.sheetUnder)
+  if (box) drawPiece(sheet.getContext('2d')!, selection.piece, box)
+}
+
+// Remembers where the floating piece is now (or that it was deleted, when to is null) as one step.
+function addFloatStep(to: Box | null) {
+  if (!selection) return
+  const { float, lifted, picture } = selection
+  const mark: FloatMark = { float, lifted, picture, to, sheetSize: getSheetSizeNow() }
+  addStep({ mark })
+  hasUnsavedChanges = true
+  updateButtons()
+}
+
+// Shows the dashed box with its squares around the floating piece. It has no buttons.
+function startFloating(floating: Floating) {
+  selection = floating
+  showSelector({
+    box: floating.box,
+    smallest: () => ({ width: 1, height: 1 }),
+    edgesMove: false,
+    buttons: 'none',
+    canChange: true,
+    onChange: (box) => showFloating(snapBox(box, getSheetSizeNow())),
+    onChangeEnd: finishMovingSelection,
+  })
+}
+
+// Selecting lifts the ink inside off the tracing. Nothing changes on screen, and it isn't a step.
+function select(newSelection: Selection) {
+  const sheetUnder = copyOfSheet()
+  const underPen = sheetUnder.getContext('2d')!
+  underPen.translate(sheet.width / 2, sheet.height / 2) // count from the center
+  wipeInk(underPen, newSelection)
+  startFloating({
+    float: nextFloat++,
+    lifted: newSelection,
+    picture: null,
+    piece: liftInk(sheet, newSelection),
+    box: newSelection.box,
+    outline: newSelection.outline,
+    sheetUnder,
+  })
+}
+
+// Letting go of the selection puts the floating piece down on the tracing, where it already shows.
+function dropSelection() {
+  if (!selection) return
+  selection = null
+  hideSelector()
+}
+
+// Letting go of a drag or a resize makes it one step.
+function finishMovingSelection(box: Box) {
+  if (!selection) return
+  const to = snapBox(box, getSheetSizeNow())
+  const from = selection.box
+  if (to.left !== from.left || to.top !== from.top || to.width !== from.width || to.height !== from.height) {
+    selection.box = to
+    addFloatStep(to)
+  }
+  showFloating(selection.box)
+  setSelectorBox(selection.box) // on whole pixels
+}
+
+// Dragging with the rectangle select tool selects the area it covers. A click selects nothing.
+function startRectangleSelect(event: PointerEvent) {
+  const point = getPoint(event, sheet)
+  const box = { left: point.x, top: point.y, width: 0, height: 0 }
+  showSelector({ box, smallest: () => ({ width: 0, height: 0 }), edgesMove: false, buttons: 'none', canChange: false })
+  dragOutBox(
+    event,
+    (newBox) => setSelectorBox(newBox),
+    (newBox, _, hasMoved) => {
+      hideSelector()
+      if (hasMoved) select({ box: snapBox(newBox, getSheetSizeNow()) })
+    },
+  )
+}
+
+// The free-form select tool draws like the brush. Letting go closes the outline with a straight line back
+// to where it started, like in Paint, and selects what is inside it.
+function startFreeFormSelect(event: PointerEvent) {
+  sheet.setPointerCapture(event.pointerId)
+  const points = [getPoint(event, sheet)]
+  const line = lasso.querySelector('polyline')!
+  lasso.setAttribute('viewBox', `${-sheet.width / 2} ${-sheet.height / 2} ${sheet.width} ${sheet.height}`)
+  lasso.style.display = ''
+  const showLine = () => line.setAttribute('points', points.map(({ x, y }) => `${x},${y}`).join(' '))
+  showLine()
+
+  function move(moveEvent: PointerEvent) {
+    if (!moveEvent.isPrimary) return
+    points.push(getPoint(moveEvent, sheet))
+    showLine()
+  }
+
+  function end(endEvent: PointerEvent) {
+    if (!endEvent.isPrimary) return
+    sheet.removeEventListener('pointermove', move)
+    sheet.removeEventListener('pointerup', end)
+    sheet.removeEventListener('pointercancel', end)
+    lasso.style.display = 'none'
+
+    const newSelection = makeFreeFormSelection(points)
+    const { width, height } = newSelection.box
+    if (points.length < 3 || width < 2 || height < 2) return // too small to hold anything
+    select({ ...newSelection, box: snapBox(newSelection.box, getSheetSizeNow()) })
+  }
+
+  sheet.addEventListener('pointermove', move)
+  sheet.addEventListener('pointerup', end)
+  sheet.addEventListener('pointercancel', end)
+}
+
+// Select all is a rectangle selection of the whole sheet.
+function selectAll() {
+  chooseTool('rectangle-select')
+  select({ box: { left: -sheet.width / 2, top: -sheet.height / 2, width: sheet.width, height: sheet.height } })
+}
+
+// Deleting only wipes the tracing. The image and the text stay.
+function deleteSelection() {
+  if (!selection) return
+  showFloating(null)
+  addFloatStep(null)
+  dropSelection()
+}
+
+// Copies what is visible inside the selection as a picture: the image and the text only if they are shown.
+// The empty places are white, or clear if "Transparent select" is ticked.
+function copySelection() {
+  if (!selection) return
+  const photoToAdd = showPhoto.checked && imageFile && photoSize ? { element: photo, size: photoSize } : undefined
+  const textToAdd = showText.checked ? textLayer : undefined
+  const background = transparentSelect.checked ? undefined : '#ffffff'
+  const shape = { box: selection.box, outline: selection.outline }
+  const png = selectionToPng(shape, getShownScale(sheet), sheet, background, photoToAdd, textToAdd)
+  // The picture is handed over while it is still being made, because the browser only allows
+  // copying straight after a key press.
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).catch(() => {
+    alert('Sorry, the selection could not be copied.')
+  })
+}
+
+// Where the pointer is on the sheet, or null when it isn't over the sheet. A pasted picture goes there.
+let pointerOnSheet: Point | null = null
+sheet.addEventListener('pointermove', (event) => (pointerOnSheet = getPoint(event, sheet)))
+sheet.addEventListener('pointerleave', () => (pointerOnSheet = null))
+
+// Pastes a picture onto the tracing, centered on the pointer, or on the middle of the sheet when the
+// pointer is somewhere else. It is as big as it was on screen. A picture bigger than the frame asks first,
+// like uploading does. Then the pasted picture is selected, so it can be moved straight away.
+// Enlarging makes the frame bigger without showing the tracing any bigger: there is just more sheet around it.
+async function pastePicture(picture: ImageBitmap, center: Point) {
+  const frameSize = getFrameSize()
+  let width = picture.width // in screen pixels
+  let height = picture.height
+  if (width > frameSize.width || height > frameSize.height) {
+    if (await askToEnlargeSheet(find('size-question'))) {
+      // The frame grows to fit the picture, and the tracing stays the same size on screen.
+      const scale = getShownScale(sheet)
+      const bigger = { width: Math.max(frameSize.width, width), height: Math.max(frameSize.height, height) }
+      resizeFrame(bigger, { width: Math.round(bigger.width / scale), height: Math.round(bigger.height / scale) })
+    } else {
+      const fit = scaleToFit({ width, height }, frameSize)
+      width *= fit
+      height *= fit
+    }
+  }
+
+  // Into the sheet's own pixels, and kept inside the sheet.
+  const scale = getShownScale(sheet)
+  width /= scale
+  height /= scale
+  const keepInside = (start: number, side: number, sheetSide: number) =>
+    Math.min(Math.max(start, -sheetSide / 2), Math.max(-sheetSide / 2, sheetSide / 2 - side))
+  const box = snapBox(
+    {
+      left: keepInside(center.x - width / 2, width, sheet.width),
+      top: keepInside(center.y - height / 2, height, sheet.height),
+      width,
+      height,
+    },
+    getSheetSizeNow(),
+  )
+
+  // The pasted picture floats from the start, so it can be moved without picking up the ink under it.
+  chooseTool('rectangle-select')
+  startFloating({ float: nextFloat++, lifted: null, picture, piece: picture, box, sheetUnder: copyOfSheet() })
+  showFloating(box)
+  addFloatStep(box)
+}
+
+// Ctrl+V or Cmd+V. Works with pictures copied here and in other apps. Only in tracing mode.
+document.addEventListener('paste', async (event) => {
+  if (isTypingIn(event.target) || !isTracing || waiting || document.querySelector('dialog[open]')) return
+  const file = [...(event.clipboardData?.files ?? [])].find((file) => file.type.startsWith('image/'))
+  if (!file) return
+  event.preventDefault()
+
+  const center = pointerOnSheet ?? { x: 0, y: 0 }
+  let picture: ImageBitmap
+  try {
+    picture = await createImageBitmap(file)
+  } catch {
+    alert('Sorry, this picture could not be pasted.')
+    return
+  }
+  pastePicture(picture, center)
+})
+
+// Delete (Backspace on a Mac keyboard) deletes the selection.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Delete' && event.key !== 'Backspace') return
+  if (!selection || isTypingIn(event.target)) return
+  event.preventDefault()
+  deleteSelection()
+})
+
+// Places where typing goes, where keys like Cmd+A and Delete keep their usual meaning.
+function isTypingIn(target: EventTarget | null) {
+  return target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type === 'number')
+}
 
 // Undo and redo
 
@@ -709,6 +999,7 @@ function updateButtons() {
 function moveThroughHistory(step: () => void) {
   if (isDrawing() || isResizing() || waiting) return // wait until the current step is finished
   unselectText()
+  dropSelection()
   step()
   hasUnsavedChanges = true
   showEverything()
@@ -720,6 +1011,7 @@ redoButton.addEventListener('click', () => moveThroughHistory(redo))
 // Clears all the tracing, but not the image. This is one step that can be undone.
 clearButton.addEventListener('click', () => {
   unselectText()
+  dropSelection()
   addStep({ clear: true })
   hasUnsavedChanges = true
   showEverything()
@@ -729,6 +1021,8 @@ clearButton.addEventListener('click', () => {
 // Mac:     Cmd+Shift+O new, Cmd+O load, Cmd+S download .trace, Cmd+Shift+S export with white background, Cmd+Z undo, Cmd+Shift+Z redo
 // Windows: Ctrl+Shift+O new, Ctrl+O load, Ctrl+S download .trace, Ctrl+Shift+S export with white background, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo
 // Each one presses the menu button, so a greyed-out button does nothing.
+// Also, in tracing mode: Cmd/Ctrl+A selects all, Cmd/Ctrl+C copies the selection, Cmd/Ctrl+V pastes a picture,
+// and Delete (Backspace on a Mac) deletes the selection.
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 
@@ -744,6 +1038,20 @@ document.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase()
   // While typing text, Cmd+Z and Cmd+Y undo and redo the typing itself, not the artwork.
   if (event.target === textInput && (key === 'z' || key === 'y')) return
+
+  // Select all and copy. They only take over in tracing mode, and not while typing.
+  if (key === 'a' || key === 'c') {
+    if (isTypingIn(event.target)) return
+    if (key === 'a' && isTracing && !waiting) {
+      event.preventDefault()
+      selectAll()
+    }
+    if (key === 'c' && selection) {
+      event.preventDefault()
+      copySelection()
+    }
+    return
+  }
   let button: HTMLButtonElement
   if (key === 'z' && event.shiftKey) button = redoButton
   else if (key === 'z') button = undoButton
@@ -784,6 +1092,7 @@ function getThicknessName(someTool: Tool) {
 
 function chooseTool(newTool: Tool) {
   unselectText()
+  dropSelection()
   tool = newTool
   const name = getThicknessName(tool)
   thicknessSlider.disabled = !name

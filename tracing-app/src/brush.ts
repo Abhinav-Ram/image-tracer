@@ -2,6 +2,7 @@
 // Points are counted from the center of the sheet, because the center stays put when the frame is resized.
 
 import { drawFill, type Fill } from './fill.ts'
+import { drawFloatMark, type FloatMark } from './select.ts'
 import { drawShape, type Shape } from './shapes.ts'
 import { getShownScale, type Size } from './sheet.ts'
 import { drawText, type TextMark } from './text.ts'
@@ -43,8 +44,8 @@ function drawStroke(pen: CanvasRenderingContext2D, { brush, points }: Stroke) {
   }
 }
 
-// Anything that leaves ink on the sheet.
-export type Mark = Stroke | Fill | Shape | TextMark
+// Anything that changes the ink on the sheet.
+export type Mark = Stroke | Fill | Shape | TextMark | FloatMark
 
 // Gives the sheet a size, which also wipes it. Then puts back the starting layer (if there is one)
 // and draws all the given marks again, oldest first.
@@ -68,7 +69,8 @@ export function redrawSheet(sheet: HTMLCanvasElement, size: Size, startingLayer:
     pen.rect(-sheetSize.width / 2, -sheetSize.height / 2, sheetSize.width, sheetSize.height)
     pen.clip() // stay inside the sheet as it was then
 
-    if ('shape' in mark) drawShape(pen, mark)
+    if ('float' in mark) drawFloatMark(pen, sheet, mark)
+    else if ('shape' in mark) drawShape(pen, mark)
     else if ('textPiece' in mark) drawText(pen, mark.textPiece)
     else drawStroke(pen, mark)
     pen.restore()

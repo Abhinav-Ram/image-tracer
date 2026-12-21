@@ -75,6 +75,10 @@ button:disabled {
   gap: 2px;
 }
 
+.tools.three-columns {
+  grid-template-columns: repeat(3, auto);
+}
+
 .tools button {
   display: grid;
   padding: 3px;
@@ -151,6 +155,20 @@ button:disabled {
 .mode-switch button:disabled.selected {
   background: #8fb4d8;
   border-color: #8fb4d8;
+}
+
+/* The outline of a free-form selection while it is being drawn. It lies exactly on the sheet. */
+.lasso {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+}
+.lasso polyline {
+  fill: none;
+  stroke: #1769b5;
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
 }
 
 .checkboxes {
@@ -442,10 +460,10 @@ select {
 }
 
 /* A selected piece of text can't be moved or resized until its pencil is clicked */
-.selector:not([data-buttons='cancel-accept']) :is(.selector-inside, .selector-edge, .selector-handle) {
+.selector:not(.can-change) :is(.selector-inside, .selector-edge, .selector-handle) {
   display: none;
 }
-.selector:not([data-buttons='cancel-accept']) {
+.selector:not(.can-change) {
   pointer-events: none;
 }
 

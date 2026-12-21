@@ -56,8 +56,12 @@ export function getStartingLayer() {
 }
 
 // All the marks on the sheet, oldest first.
+// A floating selection makes one step for each drag, but only its latest one is drawn (see FloatMark).
 export function getMarks() {
-  return steps.slice(findLastClear() + 1).flatMap((step) => ('mark' in step && step.mark ? [step.mark] : []))
+  const marks = steps.slice(findLastClear() + 1).flatMap((step) => ('mark' in step && step.mark ? [step.mark] : []))
+  const latest = new Map<number, Mark>()
+  for (const mark of marks) if ('float' in mark) latest.set(mark.float, mark)
+  return marks.filter((mark) => !('float' in mark) || latest.get(mark.float) === mark)
 }
 
 // The pieces of text on the text layer. Clearing the sheet doesn't touch them.

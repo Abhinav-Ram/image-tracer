@@ -103,6 +103,27 @@ button:disabled {
   stroke-linecap: round;
 }
 
+/* The thickness slider with the number of corners under it */
+.sliders {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.corner-count {
+  font-size: 13px;
+}
+
+.corner-count:has(input:disabled) {
+  color: #999;
+}
+
+.corner-count input {
+  width: 4.5em;
+  font: inherit;
+}
+
 .checkboxes {
   display: flex;
   flex-direction: column;
@@ -376,6 +397,19 @@ select {
 }
 .selector-handle.middle:is(.left, .right) {
   cursor: ew-resize;
+}
+
+/* The round dots on a polygon's own corners. They sit on top of the squares, so a corner wins the drag. */
+.selector-corner {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  margin: -5px 0 0 -5px; /* centered on its corner */
+  background: #1769b5;
+  border: 1px solid white;
+  border-radius: 50%;
+  cursor: crosshair;
 }
 
 /* A selected piece of text can't be moved or resized until its pencil is clicked */

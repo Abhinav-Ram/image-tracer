@@ -22,8 +22,17 @@ import {
 import { setUpMenus } from './menus.ts'
 import { askToEnlargeSheet, closePhoto, fitPhoto, getRealSize, isBiggerThanSheet, openPhoto } from './photo.ts'
 import { resizeWithPointer } from './resize.ts'
-import { dragOutBox, hideSelector, placeSelector, setSelectorBox, setUpSelector, showSelector, type Box } from './selector.ts'
-import { drawShape, type Shape, type ShapeKind } from './shapes.ts'
+import {
+  dragOutBox,
+  hideSelector,
+  placeSelector,
+  setSelectorBox,
+  setSelectorCorners,
+  setUpSelector,
+  showSelector,
+  type Box,
+} from './selector.ts'
+import { drawShape, fitBoxAround, getCornerPoints, makeRegularPolygon, type Point, type Shape, type ShapeKind } from './shapes.ts'
 import { getContentSize, getPhotoPlace, getSheetPlace, getSheetSize, getShownScale, scaleToFit, sheetToPng, type Size } from './sheet.ts'
 import { drawTextLayer, findTextAt, fonts, fontSizes, getFont, getLineHeight, getSmallestBox, growBox, type TextPiece } from './text.ts'
 
@@ -54,8 +63,10 @@ const toolButtons = {
   oval: find('oval'),
   rectangle: find('rectangle'),
   line: find('line'),
+  polygon: find('polygon'),
 }
 const thicknessSlider = find<HTMLInputElement>('thickness')
+const cornerCountChooser = find<HTMLInputElement>('corner-count')
 const undoButton = find<HTMLButtonElement>('undo')
 const redoButton = find<HTMLButtonElement>('redo')
 const clearButton = find<HTMLButtonElement>('clear')
@@ -76,6 +87,7 @@ let color = colors[0].value
 const thickness = { brush: 6, eraser: 24, shape: 6 } // the brush and eraser keep their own. All the shapes share one
 let font = fonts[0]
 let fontSize = 24
+let cornerCount = 5 // how many corners a new polygon gets
 let isTracing = false // false means resizing mode
 let originalSize: Size | null = null // the sheet's size when tracing first started. Everything is scaled from it
 let photoSize: Size | null = null // the image's size on the original sheet
@@ -403,7 +415,7 @@ sheet.addEventListener('pointerdown', (event) => {
 
 // Shapes and text that wait for [x] or [✓]
 
-const shapeTools: Tool[] = ['oval', 'rectangle', 'line']
+const shapeTools: Tool[] = ['oval', 'rectangle', 'line', 'polygon']
 const getShapeThickness = () => thickness.shape / getShownScale(sheet) // the slider is in screen pixels
 
 // Puts the sheet back as it was before the waiting shape, then draws the shape again where it is now.
@@ -416,6 +428,21 @@ function drawWaitingShape() {
   pen.drawImage(waiting.sheetBefore, 0, 0)
   pen.restore()
   drawShape(pen, waiting.shape)
+}
+
+// Where the corners of a regular polygon are inside its box (see Shape.corners).
+const getRegularCorners = (n: number) => fitBoxAround(makeRegularPolygon(n, { x: 0, y: 0 }, 100)).corners
+
+// Pulls one corner of the waiting polygon, then fits its box around all the corners again.
+function pullCorner(index: number, point: Point) {
+  if (!waiting || !('shape' in waiting)) return
+  const { shape } = waiting
+  const points = getCornerPoints(shape)
+  points[index] = point
+  Object.assign(shape, fitBoxAround(points))
+  setSelectorBox(shape.box)
+  setSelectorCorners(getCornerPoints(shape))
+  drawWaitingShape()
 }
 
 // Pressing and dragging with a shape tool draws a new shape, which then waits for [x] or [✓].
@@ -432,6 +459,7 @@ function startShape(event: PointerEvent, kind: ShapeKind) {
     color,
     thickness: getShapeThickness(),
     sheetSize: { width: sheet.width, height: sheet.height },
+    corners: kind === 'polygon' ? getRegularCorners(cornerCount) : undefined,
   }
   waiting = { shape, sheetBefore }
   updateButtons()
@@ -458,8 +486,11 @@ function startShape(event: PointerEvent, kind: ShapeKind) {
         buttons: 'cancel-accept',
         onChange: (newBox) => {
           shape.box = newBox
+          if (shape.corners) setSelectorCorners(getCornerPoints(shape)) // the corners stretch with the box
           drawWaitingShape()
         },
+        corners: shape.corners && getCornerPoints(shape),
+        onCornerDrag: pullCorner,
         onCancel: cancelWaiting,
         onAccept: acceptWaiting,
       })
@@ -754,6 +785,7 @@ function chooseTool(newTool: Tool) {
     thicknessSlider.value = String(thickness[name])
   }
   fontChooser.disabled = tool !== 'text'
+  cornerCountChooser.disabled = tool !== 'polygon'
   fontSizeChooser.disabled = tool !== 'text'
   sheet.classList.toggle('text-tool', tool === 'text')
   sheet.style.cursor = ''
@@ -774,6 +806,23 @@ thicknessSlider.addEventListener('input', () => {
     waiting.shape.thickness = getShapeThickness()
     drawWaitingShape()
   }
+})
+
+// The number of corners. A waiting polygon becomes a regular one with the new number, in the same box.
+cornerCountChooser.addEventListener('input', () => {
+  const count = Math.round(Number(cornerCountChooser.value))
+  if (!(count >= 3 && count <= 500)) return // still being typed, or out of range
+  cornerCount = count
+  if (waiting && 'shape' in waiting && waiting.shape.corners) {
+    waiting.shape.corners = getRegularCorners(cornerCount)
+    setSelectorCorners(getCornerPoints(waiting.shape))
+    drawWaitingShape()
+  }
+})
+
+// Leaving the box puts back the last number that worked, if what was typed doesn't.
+cornerCountChooser.addEventListener('change', () => {
+  cornerCountChooser.value = String(cornerCount)
 })
 
 // The text tool's font and size

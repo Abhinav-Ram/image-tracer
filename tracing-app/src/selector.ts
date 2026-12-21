@@ -1,10 +1,12 @@
 // The box around a shape or a piece of text that isn't set in place yet, with its [x|✓] buttons at the bottom right.
 // It can be dragged around and resized from its edges and corners.
+// A polygon also gets a round dot on each of its own corners, which pulls just that corner.
 //
 // Like everything else, the box is in the sheet's own pixels, counted from the sheet's center.
 // It is only turned into screen pixels to place the box element in the frame.
 
 import { getPoint } from './brush.ts'
+import type { Point } from './shapes.ts'
 import { getShownScale, type Size } from './sheet.ts'
 
 export type Box = { left: number; top: number; width: number; height: number }
@@ -21,6 +23,9 @@ export type SelectorOptions = {
   // 'none': only the outline, while a new box is being dragged out.
   buttons: 'cancel-accept' | 'edit-delete' | 'none'
   onChange?: (box: Box) => void
+  // Only for a polygon: its corners on the sheet, and what to do when one is pulled to a new point.
+  corners?: Point[]
+  onCornerDrag?: (index: number, point: Point) => void
   onCancel?: () => void
   onAccept?: () => void
   onEdit?: () => void
@@ -30,6 +35,7 @@ export type SelectorOptions = {
 let sheet: HTMLCanvasElement
 let selector: HTMLElement
 let options: SelectorOptions | null = null // null means the selector is hidden
+let cornerDots: HTMLElement[] = [] // one for each corner of a polygon
 
 export function setUpSelector(theSheet: HTMLCanvasElement) {
   sheet = theSheet
@@ -60,6 +66,7 @@ export function showSelector(newOptions: SelectorOptions) {
 export function hideSelector() {
   options = null
   selector.hidden = true
+  makeCornerDots(0)
 }
 
 export function isSelectorShown() {
@@ -71,6 +78,26 @@ export function setSelectorBox(box: Box) {
   if (!options) return
   options.box = box
   placeSelector()
+}
+
+// Changes where a polygon's corners are, for example after the box was stretched.
+export function setSelectorCorners(corners: Point[]) {
+  if (!options) return
+  options.corners = corners
+  placeSelector()
+}
+
+// Makes the right number of corner dots. Dots that are already there stay, so one being dragged keeps going.
+function makeCornerDots(count: number) {
+  while (cornerDots.length > count) cornerDots.pop()!.remove()
+  while (cornerDots.length < count) {
+    const dot = document.createElement('div')
+    dot.className = 'selector-corner'
+    const index = cornerDots.length
+    dot.addEventListener('pointerdown', (event) => startDraggingCorner(event, index))
+    selector.append(dot)
+    cornerDots.push(dot)
+  }
 }
 
 // Puts the box element over the right place on the sheet.
@@ -85,6 +112,14 @@ export function placeSelector() {
   selector.style.top = `${top}px`
   selector.style.width = `${box.width * scale}px`
   selector.style.height = `${height}px`
+
+  // The corner dots are placed inside the box element, so they move along with it.
+  const corners = options.corners ?? []
+  makeCornerDots(corners.length)
+  corners.forEach((corner, i) => {
+    cornerDots[i].style.left = `${(corner.x - box.left) * scale}px`
+    cornerDots[i].style.top = `${(corner.y - box.top) * scale}px`
+  })
 
   // The buttons go under the box, or above it when the frame ends too soon.
   const frameHeight = selector.parentElement!.clientHeight
@@ -122,6 +157,36 @@ function startDragging(event: PointerEvent, sides: string[]) {
   part.addEventListener('pointermove', onMove)
   part.addEventListener('pointerup', onEnd)
   part.addEventListener('pointercancel', onEnd)
+}
+
+// Pulls one corner of a polygon. The polygon's own code then fits the box around the corners again.
+function startDraggingCorner(event: PointerEvent, index: number) {
+  if (!options?.corners || options.buttons !== 'cancel-accept') return
+  if (event.button !== 0 || !event.isPrimary) return
+  event.preventDefault()
+  const dot = event.currentTarget as HTMLElement
+  dot.setPointerCapture(event.pointerId)
+
+  const startCorner = options.corners[index]
+  const startX = event.clientX
+  const startY = event.clientY
+
+  function onMove(moveEvent: PointerEvent) {
+    if (!options || !moveEvent.isPrimary) return
+    const scale = getShownScale(sheet)
+    const point = { x: startCorner.x + (moveEvent.clientX - startX) / scale, y: startCorner.y + (moveEvent.clientY - startY) / scale }
+    options.onCornerDrag?.(index, point)
+  }
+
+  function onEnd() {
+    dot.removeEventListener('pointermove', onMove)
+    dot.removeEventListener('pointerup', onEnd)
+    dot.removeEventListener('pointercancel', onEnd)
+  }
+
+  dot.addEventListener('pointermove', onMove)
+  dot.addEventListener('pointerup', onEnd)
+  dot.addEventListener('pointercancel', onEnd)
 }
 
 // Moves the given sides of the box. A side stops before it reaches the opposite side.

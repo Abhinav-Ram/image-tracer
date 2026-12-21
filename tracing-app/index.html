@@ -61,8 +61,14 @@
         <select id="font" title="Font" aria-label="Font"></select>
         <select id="font-size" title="Font size" aria-label="Font size"></select>
 
-        <!-- Sets the thickness of the selected tool. All the shapes share one. -->
-        <input id="thickness" type="range" min="1" title="Thickness" aria-label="Thickness" />
+        <!-- The thickness of the selected tool (all the shapes share one), and under it how many corners a polygon gets -->
+        <div class="sliders">
+          <input id="thickness" type="range" min="1" title="Thickness" aria-label="Thickness" />
+          <label class="corner-count">
+            Corners
+            <input id="corner-count" type="number" min="3" max="500" value="5" title="Number of corners (3 to 500)" />
+          </label>
+        </div>
 
         <!-- The two 2×2 grids sit right next to each other -->
         <div class="tool-grids">
@@ -110,6 +116,11 @@
             <button id="line" title="Line" aria-label="Line">
               <svg viewBox="0 0 24 24">
                 <path d="m4 4 16 16" stroke-width="2" />
+              </svg>
+            </button>
+            <button id="polygon" title="Polygon" aria-label="Polygon">
+              <svg viewBox="0 0 24 24">
+                <path d="M3 10 9 3l5 5 7-2-3 15H6l3-7z" stroke-width="2" stroke-linejoin="miter" />
               </svg>
             </button>
           </div>
